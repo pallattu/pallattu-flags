@@ -27,6 +27,8 @@
         <span>Admin Token</span>
         <input id="admin-token-input" type="password" placeholder="Optional Bearer token" autocomplete="off">
       </label>
+      <button type="button" id="sso-login-btn" class="btn small primary" hidden>Sign in with SSO</button>
+      <button type="button" id="sso-logout-btn" class="btn small" hidden>Sign out</button>
       <button type="button" id="refresh-btn" class="btn">Refresh</button>
     </div>
   </header>
@@ -47,7 +49,13 @@
     <section id="panel-flags" class="panel">
       <div class="panel-header">
         <h2 id="flags-caption">Feature Flags</h2>
-        <button type="button" id="new-flag-btn" class="btn primary">New Flag</button>
+        <div class="inline-form">
+          <label class="control-group" style="flex-direction:row;align-items:center;gap:0.4rem">
+            <input id="show-archived-toggle" type="checkbox" checked>
+            <span>Show archived</span>
+          </label>
+          <button type="button" id="new-flag-btn" class="btn primary">New Flag</button>
+        </div>
       </div>
       <div tabindex="0" role="region" aria-labelledby="flags-caption" class="table-wrapper">
         <table class="flags-table">
@@ -342,6 +350,17 @@
           <span>Disabled Variant (optional)</span>
           <select id="flag-disabled-input"></select>
         </label>
+      </div>
+      <label class="control-group" style="flex-direction:row;align-items:center;gap:0.4rem">
+        <input id="flag-archived-input" type="checkbox">
+        <span>Archived flag (metadata.archived)</span>
+      </label>
+      <div class="builder-section">
+        <div class="builder-header">
+          <strong>Prerequisites</strong>
+          <button type="button" id="add-prereq-btn" class="btn small">Add Prerequisite</button>
+        </div>
+        <div id="prerequisites-builder" class="builder-list"></div>
       </div>
       <div class="builder-section">
         <div class="builder-header">

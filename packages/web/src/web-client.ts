@@ -89,6 +89,7 @@ export class PallattuWebClient {
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private sseAbort: AbortController | null = null;
   private sseAttempts = 0;
+  private overrides = new Map<string, unknown>();
 
   private readonly readyPromise: Promise<void>;
   private resolveReady!: () => void;
@@ -287,11 +288,90 @@ export class PallattuWebClient {
     return this.evaluateObject(flagKey, defaultValue).value;
   }
 
+  setOverride(flagKey: string, value: unknown): void {
+    this.overrides.set(flagKey, value);
+    this.notifyChange(this.flags);
+  }
+
+  clearOverride(flagKey: string): void {
+    if (this.overrides.delete(flagKey)) {
+      this.notifyChange(this.flags);
+    }
+  }
+
+  clearAllOverrides(): void {
+    if (this.overrides.size > 0) {
+      this.overrides.clear();
+      this.notifyChange(this.flags);
+    }
+  }
+
+  getOverrides(): Record<string, unknown> {
+    return Object.fromEntries(this.overrides.entries());
+  }
+
+  applyUrlOverrides(
+    search: string = typeof window !== "undefined" ? window.location.search : "",
+    prefix = "pf_flag_"
+  ): number {
+    if (!search) {
+      return 0;
+    }
+    const params = new URLSearchParams(search);
+    let count = 0;
+    for (const [k, raw] of params.entries()) {
+      if (!k.startsWith(prefix)) continue;
+      const flagKey = k.slice(prefix.length);
+      if (!flagKey) continue;
+      let parsed: unknown = raw;
+      if (raw === "true") parsed = true;
+      else if (raw === "false") parsed = false;
+      else if (raw !== "" && /^-?\d+(\.\d+)?$/.test(raw)) parsed = Number(raw);
+      else if (raw.startsWith("{") || raw.startsWith("[")) {
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          parsed = raw;
+        }
+      }
+      this.overrides.set(flagKey, parsed);
+      count += 1;
+    }
+    if (count > 0) {
+      this.notifyChange(this.flags);
+    }
+    return count;
+  }
+
+  private notifyChange(previous: Record<string, OfrepFlagEntry>): void {
+    for (const listener of this.listeners.change) {
+      listener({ previous, current: this.flags });
+    }
+  }
+
   private resolve<T>(
     flagKey: string,
     expectedType: "boolean" | "string" | "number" | "object",
     defaultValue: T
   ): WebEvaluationDetails<T> {
+    if (this.overrides.has(flagKey)) {
+      const overrideVal = this.overrides.get(flagKey);
+      if (!matchesType(expectedType, overrideVal)) {
+        return {
+          flagKey,
+          value: defaultValue,
+          reason: "ERROR",
+          errorCode: "TYPE_MISMATCH",
+        };
+      }
+      return {
+        flagKey,
+        value: overrideVal as T,
+        variant: "override",
+        reason: "STATIC",
+      };
+    }
+
     const entry = Object.prototype.hasOwnProperty.call(this.flags, flagKey)
       ? this.flags[flagKey]
       : undefined;

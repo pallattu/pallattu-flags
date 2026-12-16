@@ -53,3 +53,34 @@ jobs:
           push: false
           load: true
           tags: pallattu-flags:ci
+
+  postgres:
+    name: PostgreSQL 16 Storage Integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pallattu_flags
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save pg
+      - run: npm run build
+      - name: Run PostgreSQL integration tests
+        env:
+          TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/pallattu_flags
+        run: npx vitest run server/test/postgres.test.ts

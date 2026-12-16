@@ -35,6 +35,7 @@ export type {
   RevisionRecord,
   ScheduledChangeRecord,
   ScheduledChangeStatus,
+  ScopedAdminGrant,
   ServerConfig,
   TelemetryBatchItem,
   WebhookDeliveryRecord,
@@ -61,20 +62,20 @@ export async function startServerFromEnv(): Promise<void> {
 
   const port = Number(process.env.PORT ?? "8080");
   const host = process.env.HOST ?? "0.0.0.0";
-  let adminTokens: Record<string, "viewer" | "editor" | "admin"> | undefined;
+  let adminTokens: Record<string, "viewer" | "editor" | "admin" | import("./types.js").ScopedAdminGrant> | undefined;
   if (process.env.ADMIN_TOKENS) {
     try {
-      adminTokens = JSON.parse(process.env.ADMIN_TOKENS) as Record<
-        string,
-        "viewer" | "editor" | "admin"
-      >;
+      adminTokens = JSON.parse(process.env.ADMIN_TOKENS) as typeof adminTokens;
     } catch {
       console.warn("Ignoring invalid ADMIN_TOKENS JSON.");
     }
   }
 
   const oidc =
-    process.env.OIDC_ISSUER || process.env.OIDC_JWKS_URI || process.env.OIDC_HS256_SECRET
+    process.env.OIDC_ISSUER ||
+    process.env.OIDC_JWKS_URI ||
+    process.env.OIDC_HS256_SECRET ||
+    process.env.OIDC_CLIENT_ID
       ? {
           issuer: process.env.OIDC_ISSUER,
           audience: process.env.OIDC_AUDIENCE,
@@ -87,6 +88,10 @@ export async function startServerFromEnv(): Promise<void> {
           editorGroups: process.env.OIDC_EDITOR_GROUPS
             ? process.env.OIDC_EDITOR_GROUPS.split(",").map((s) => s.trim()).filter(Boolean)
             : undefined,
+          clientId: process.env.OIDC_CLIENT_ID,
+          authorizationEndpoint: process.env.OIDC_AUTH_ENDPOINT,
+          tokenEndpoint: process.env.OIDC_TOKEN_ENDPOINT,
+          scopes: process.env.OIDC_SCOPES,
         }
       : undefined;
 

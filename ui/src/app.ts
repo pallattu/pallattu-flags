@@ -1,9 +1,11 @@
 import {
   AdminApiClient,
+  type UiAuthConfig,
   type UiEnvironment,
   type UiFlagDefinition,
   type UiSegment,
 } from "./api.js";
+import { derivePkceChallenge, generatePkceVerifier } from "./auth.js";
 import {
   ALL_OPERATORS,
   deserializeVisualFlag,
@@ -18,6 +20,7 @@ let editingFlagKey: string | null = null;
 let editingSegmentKey: string | null = null;
 let visualFlag: VisualFlagState = deserializeVisualFlag();
 let pendingDelete: (() => Promise<void>) | null = null;
+let ssoAuthConfig: UiAuthConfig = { ssoEnabled: false };
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -78,12 +81,22 @@ function askConfirm(message: string, onConfirm: () => Promise<void>): void {
 function renderFlags(env: UiEnvironment): void {
   const tbody = document.getElementById("flags-tbody");
   if (!tbody) return;
+  const showArchived =
+    (document.getElementById("show-archived-toggle") as HTMLInputElement | null)?.checked ?? true;
   const rows: HTMLTableRowElement[] = [];
 
   for (const [key, flag] of Object.entries(env.document.flags)) {
+    const isArchived = flag.metadata?.archived === true;
+    if (!showArchived && isArchived) {
+      continue;
+    }
     const tr = document.createElement("tr");
+    const keyCell = el("th", key);
+    if (isArchived) {
+      keyCell.append(" ", el("span", "ARCHIVED", "badge"));
+    }
     tr.append(
-      el("th", key),
+      keyCell,
       el("td", flag.type),
       el("td", flag.state),
       el("td", `${flag.defaultVariant} (${JSON.stringify(flag.variants[flag.defaultVariant])})`),
@@ -269,8 +282,48 @@ function renderVisualBuilder(): void {
   }
 
   syncVariantSelectors();
+  renderVisualPrerequisites();
   renderVisualRules();
   syncJsonPreview();
+}
+
+function renderVisualPrerequisites(): void {
+  const prereqBox = document.getElementById("prerequisites-builder");
+  if (!prereqBox) return;
+
+  const rows = visualFlag.prerequisites.map((prereq, idx) => {
+    const div = el("div", undefined, "builder-row");
+    const flagInput = document.createElement("input");
+    flagInput.type = "text";
+    flagInput.value = prereq.flagKey;
+    flagInput.placeholder = "prerequisite flagKey";
+    flagInput.addEventListener("input", () => {
+      prereq.flagKey = flagInput.value;
+      syncJsonPreview();
+    });
+
+    const varInput = document.createElement("input");
+    varInput.type = "text";
+    varInput.value = prereq.variant;
+    varInput.placeholder = "required variant";
+    varInput.addEventListener("input", () => {
+      prereq.variant = varInput.value;
+      syncJsonPreview();
+    });
+
+    const removeBtn = el("button", "Remove", "btn small danger");
+    removeBtn.type = "button";
+    removeBtn.addEventListener("click", () => {
+      visualFlag.prerequisites.splice(idx, 1);
+      renderVisualPrerequisites();
+      syncJsonPreview();
+    });
+
+    div.append(flagInput, varInput, removeBtn);
+    return div;
+  });
+
+  prereqBox.replaceChildren(...rows);
 }
 
 function renderVisualRules(): void {
@@ -462,12 +515,16 @@ function openFlagDialog(key?: string, existing?: UiFlagDefinition): void {
   const keyInput = document.getElementById("flag-key-input") as HTMLInputElement;
   const typeInput = document.getElementById("flag-type-input") as HTMLSelectElement;
   const stateInput = document.getElementById("flag-state-input") as HTMLSelectElement;
+  const archivedInput = document.getElementById("flag-archived-input") as HTMLInputElement | null;
 
   visualFlag = deserializeVisualFlag(existing);
   keyInput.value = key ?? "";
   keyInput.readOnly = Boolean(key);
   typeInput.value = visualFlag.type;
   stateInput.value = visualFlag.state;
+  if (archivedInput) {
+    archivedInput.checked = visualFlag.archived;
+  }
 
   renderVisualBuilder();
   dialog.showModal();
@@ -764,22 +821,90 @@ async function loadGovernance(): Promise<void> {
   }
 }
 
+async function updateWhoamiBadge(): Promise<void> {
+  try {
+    const who = await api.whoami({
+      projectId: currentEnv?.projectId,
+      environmentId: currentEnv?.id,
+    });
+    const roleBadge = document.getElementById("role-badge");
+    if (roleBadge) roleBadge.textContent = `role: ${who.role}`;
+  } catch {
+    const roleBadge = document.getElementById("role-badge");
+    if (roleBadge) roleBadge.textContent = "role: unauthorized";
+  }
+}
+
 async function selectEnvironment(envId: string): Promise<void> {
   currentEnv = await api.getEnvironment(envId);
   renderEnvironment(currentEnv);
+  await updateWhoamiBadge();
   await loadKeysAndAudit();
+}
+
+async function initSsoAuth(): Promise<void> {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const state = params.get("state");
+    ssoAuthConfig = await api.getAuthConfig();
+
+    if (
+      code &&
+      state &&
+      state === sessionStorage.getItem("pallattu_pkce_state") &&
+      ssoAuthConfig.ssoEnabled &&
+      ssoAuthConfig.tokenEndpoint &&
+      ssoAuthConfig.clientId
+    ) {
+      const verifier = sessionStorage.getItem("pallattu_pkce_verifier") ?? "";
+      const redirectUri = `${window.location.origin}${window.location.pathname}`;
+      const res = await fetch(ssoAuthConfig.tokenEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: redirectUri,
+          client_id: ssoAuthConfig.clientId,
+          code_verifier: verifier,
+        }).toString(),
+      });
+      if (res.ok) {
+        const tokenPayload = (await res.json()) as { id_token?: string; access_token?: string };
+        const token = tokenPayload.id_token ?? tokenPayload.access_token ?? "";
+        if (token) {
+          sessionStorage.setItem("pallattu_admin_token", token);
+          const tokenInput = document.getElementById("admin-token-input") as HTMLInputElement | null;
+          if (tokenInput) tokenInput.value = token;
+          api.setToken(token);
+        }
+      }
+      sessionStorage.removeItem("pallattu_pkce_state");
+      sessionStorage.removeItem("pallattu_pkce_verifier");
+      window.history.replaceState({}, document.title, redirectUri);
+    }
+  } catch {
+    // Non-fatal if SSO discovery fails
+  }
+  updateSsoButtons();
+}
+
+function updateSsoButtons(): void {
+  const loginBtn = document.getElementById("sso-login-btn") as HTMLButtonElement | null;
+  const logoutBtn = document.getElementById("sso-logout-btn") as HTMLButtonElement | null;
+  const hasToken = Boolean(sessionStorage.getItem("pallattu_admin_token"));
+  if (loginBtn) {
+    loginBtn.hidden = !ssoAuthConfig.ssoEnabled || hasToken;
+  }
+  if (logoutBtn) {
+    logoutBtn.hidden = !ssoAuthConfig.ssoEnabled || !hasToken;
+  }
 }
 
 async function refreshAll(): Promise<void> {
   try {
-    try {
-      const who = await api.whoami();
-      const roleBadge = document.getElementById("role-badge");
-      if (roleBadge) roleBadge.textContent = `role: ${who.role}`;
-    } catch {
-      const roleBadge = document.getElementById("role-badge");
-      if (roleBadge) roleBadge.textContent = "role: unauthorized";
-    }
+    await updateWhoamiBadge();
 
     const projects = await api.listProjects();
     const projectSelect = document.getElementById("project-select") as HTMLSelectElement;
@@ -908,6 +1033,55 @@ function wireEvents(): void {
     });
     renderVisualRules();
     syncJsonPreview();
+  });
+
+  document.getElementById("add-prereq-btn")?.addEventListener("click", () => {
+    visualFlag.prerequisites.push({ flagKey: "", variant: "on" });
+    renderVisualPrerequisites();
+    syncJsonPreview();
+  });
+
+  document.getElementById("flag-archived-input")?.addEventListener("change", (e) => {
+    visualFlag.archived = (e.currentTarget as HTMLInputElement).checked;
+    syncJsonPreview();
+  });
+
+  document.getElementById("show-archived-toggle")?.addEventListener("change", () => {
+    if (currentEnv) {
+      renderFlags(currentEnv);
+    }
+  });
+
+  document.getElementById("sso-login-btn")?.addEventListener("click", () => {
+    if (!ssoAuthConfig.ssoEnabled || !ssoAuthConfig.authorizationEndpoint || !ssoAuthConfig.clientId) {
+      return;
+    }
+    void (async () => {
+      const verifier = generatePkceVerifier();
+      const challenge = await derivePkceChallenge(verifier);
+      const state = generatePkceVerifier(16);
+      sessionStorage.setItem("pallattu_pkce_verifier", verifier);
+      sessionStorage.setItem("pallattu_pkce_state", state);
+      const redirectUri = `${window.location.origin}${window.location.pathname}`;
+      const authUrl = new URL(ssoAuthConfig.authorizationEndpoint!);
+      authUrl.searchParams.set("response_type", "code");
+      authUrl.searchParams.set("client_id", ssoAuthConfig.clientId!);
+      authUrl.searchParams.set("redirect_uri", redirectUri);
+      authUrl.searchParams.set("scope", ssoAuthConfig.scopes ?? "openid profile email");
+      authUrl.searchParams.set("state", state);
+      authUrl.searchParams.set("code_challenge", challenge);
+      authUrl.searchParams.set("code_challenge_method", "S256");
+      window.location.assign(authUrl.toString());
+    })();
+  });
+
+  document.getElementById("sso-logout-btn")?.addEventListener("click", () => {
+    sessionStorage.removeItem("pallattu_admin_token");
+    const tokenInput = document.getElementById("admin-token-input") as HTMLInputElement | null;
+    if (tokenInput) tokenInput.value = "";
+    api.setToken("");
+    updateSsoButtons();
+    void refreshAll();
   });
 
   const flagDialog = document.getElementById("flag-dialog") as HTMLDialogElement;
@@ -1187,5 +1361,5 @@ function wireEvents(): void {
 
 if (typeof document !== "undefined") {
   wireEvents();
-  void refreshAll();
+  void initSsoAuth().then(() => refreshAll());
 }

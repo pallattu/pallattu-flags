@@ -1,6 +1,6 @@
 {
   "name": "@pallattu/flags-openfeature-server",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "OpenFeature server provider wrapping the zero-dependency @pallattu/flags core.",
   "type": "module",
   "main": "./dist/index.js",
@@ -34,7 +34,7 @@
   "author": "Jacob George",
   "license": "MIT",
   "dependencies": {
-    "@pallattu/flags": "^0.1.0"
+    "@pallattu/flags": "^0.2.0"
   },
   "peerDependencies": {
     "@openfeature/server-sdk": ">=1.13.0"

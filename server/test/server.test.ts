@@ -927,4 +927,81 @@ describe("Pallattu Flags self-hosted server", () => {
       await new Promise<void>((resolve) => receiverServer.close(() => resolve()));
     }
   });
+
+  it("enforces scoped RBAC grants and serves /api/v1/auth/config", async () => {
+    const storage = new SqliteStorage(":memory:");
+    await storage.init();
+    const bootstrap = await storage.ensureBootstrap();
+    const devEnv = bootstrap.environments[0];
+    const prodEnv = bootstrap.environments[1];
+
+    const app = createServerApp(storage, {
+      adminTokens: {
+        tok_scoped: {
+          role: "viewer",
+          environments: {
+            [devEnv.id]: "editor",
+            [prodEnv.id]: "viewer",
+          },
+        },
+      },
+      oidc: {
+        issuer: "https://sso.example.test",
+        clientId: "pallattu-console",
+        authorizationEndpoint: "https://sso.example.test/authorize",
+        tokenEndpoint: "https://sso.example.test/token",
+      },
+      keepaliveIntervalMs: 0,
+      schedulePollIntervalMs: 0,
+    });
+    running.push(app);
+    const { url } = await app.listen(0, "127.0.0.1");
+
+    // Public OIDC discovery config for Admin UI PKCE login
+    const authCfgRes = await fetch(`${url}/api/v1/auth/config`);
+    expect(authCfgRes.status).toBe(200);
+    const authCfg = (await authCfgRes.json()) as {
+      ssoEnabled: boolean;
+      clientId: string;
+      authorizationEndpoint: string;
+    };
+    expect(authCfg.ssoEnabled).toBe(true);
+    expect(authCfg.clientId).toBe("pallattu-console");
+
+    // Scoped whoami reflects effective role per environment
+    const devWho = await fetch(`${url}/api/v1/admin/whoami?environmentId=${devEnv.id}`, {
+      headers: { Authorization: "Bearer tok_scoped" },
+    });
+    expect(((await devWho.json()) as { role: string }).role).toBe("editor");
+
+    const prodWho = await fetch(`${url}/api/v1/admin/whoami?environmentId=${prodEnv.id}`, {
+      headers: { Authorization: "Bearer tok_scoped" },
+    });
+    expect(((await prodWho.json()) as { role: string }).role).toBe("viewer");
+
+    // Editor allowed in dev (200), rejected in prod (403)
+    const devMutate = await fetch(`${url}/api/v1/admin/environments/${devEnv.id}/flags/scoped-flag`, {
+      method: "PUT",
+      headers: { Authorization: "Bearer tok_scoped", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "boolean",
+        state: "ENABLED",
+        variants: { on: true, off: false },
+        defaultVariant: "on",
+      }),
+    });
+    expect(devMutate.status).toBe(200);
+
+    const prodMutate = await fetch(`${url}/api/v1/admin/environments/${prodEnv.id}/flags/scoped-flag`, {
+      method: "PUT",
+      headers: { Authorization: "Bearer tok_scoped", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "boolean",
+        state: "ENABLED",
+        variants: { on: true, off: false },
+        defaultVariant: "on",
+      }),
+    });
+    expect(prodMutate.status).toBe(403);
+  });
 });

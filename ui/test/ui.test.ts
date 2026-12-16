@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createServerApp, SqliteStorage, type ServerApp } from "../../server/dist/index.js";
 import { AdminApiClient } from "../src/api.js";
+import { derivePkceChallenge, generatePkceVerifier } from "../src/auth.js";
 import { deserializeVisualFlag, serializeVisualFlag } from "../src/builder.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -30,6 +31,9 @@ describe("Admin Web Console (ui/)", () => {
     expect(html).toContain('id="env-require-approval-toggle"');
     expect(html).toContain('id="create-schedule-form"');
     expect(html).toContain('id="create-webhook-form"');
+    expect(html).toContain('id="add-prereq-btn"');
+    expect(html).toContain('id="flag-archived-input"');
+    expect(html).toContain('id="sso-login-btn"');
     expect(html).toContain("<dialog ");
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toContain("aria-modal");
@@ -113,5 +117,27 @@ describe("Admin Web Console (ui/)", () => {
 
     const evaluated = await api.evaluateAll(dev.id, { targetingKey: "u-1" });
     expect(evaluated["ui-banner"]?.value).toBe(true);
+  });
+
+  it("roundtrips prerequisites and archived metadata, and derives PKCE S256 challenges", async () => {
+    const visual = deserializeVisualFlag({
+      type: "boolean",
+      state: "ENABLED",
+      variants: { on: true, off: false },
+      defaultVariant: "off",
+      metadata: { owner: "core", archived: true },
+      prerequisites: [{ flagKey: "base-flag", variant: "on" }],
+    });
+    expect(visual.archived).toBe(true);
+    expect(visual.prerequisites).toEqual([{ flagKey: "base-flag", variant: "on" }]);
+
+    const serialized = serializeVisualFlag(visual);
+    expect(serialized.metadata).toEqual({ owner: "core", archived: true });
+    expect(serialized.prerequisites).toEqual([{ flagKey: "base-flag", variant: "on" }]);
+
+    const verifier = generatePkceVerifier();
+    expect(verifier.length).toBeGreaterThanOrEqual(40);
+    const challenge = await derivePkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+    expect(challenge).toBe("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
   });
 });

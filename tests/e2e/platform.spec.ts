@@ -92,6 +92,8 @@ test.describe("Pallattu Flags Platform E2E", () => {
     await page.click("#new-flag-btn");
     const dialog = page.locator("#flag-dialog");
     await expect(dialog).toBeVisible();
+    await expect(page.locator("#add-prereq-btn")).toBeVisible();
+    await expect(page.locator("#flag-archived-input")).toBeVisible();
 
     await page.fill("#flag-key-input", "e2e-rollout");
     await page.click("#add-rule-btn");
@@ -163,6 +165,7 @@ test.describe("Pallattu Flags Platform E2E", () => {
 
     await expect(page.locator("#flag-controls-list").locator("> *").first()).toBeVisible();
     await expect(page.locator("#playground-results-tbody tr").first()).toBeVisible();
+    await expect(page.locator("#playground-results-tbody")).toContainText("express-checkout");
 
     const ofrepPayload = await page.locator("#playground-wire-json").textContent();
     await page.click("#view-sync-btn");

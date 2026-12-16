@@ -2,13 +2,19 @@
 
 All notable changes to Pallattu Flags will be documented in this file.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-16
+
+Enterprise auditing, lifecycle automation, scoped access control, and browser developer experience release.
 
 ### Added
 - **Rich Auditing & Protected Environments (`F19`):** Before/after diffs in `audit_logs`, SHA-256 hash chaining (`prevHash`/`entryHash`) with `GET /api/v1/admin/audit/verify`, multi-field filtering (`actor`, `action`, `target`, date range, cursor), CSV & NDJSON export, per-environment `requireApproval` protection locks (`409 APPROVAL_REQUIRED`), and 4-eyes non-self-approval enforcement (`403`).
 - **Signed Outbound Webhooks (`F20`):** `WebhookDispatcher` delivering HMAC-SHA256 signed JSON events (`X-Pallattu-Signature`) with 3-attempt retries, delivery history logs, test pings, and Admin Console controls.
 - **Automatic SDK Telemetry Batching (`F21`):** Opt-in batched evaluation telemetry uploads to `POST /api/v1/sync/telemetry` with failure requeuing in `@pallattu/flags`, Java `pallattu-flags-core`, and `pallattu-flags-spring-boot-starter`.
 - **Flag Prerequisites, Scheduled Changes & Environment Promotion (`F22`):** Cross-SDK `prerequisites` validation/cycle detection/evaluation in TypeScript & Java 17 (with golden conformance cases), timed scheduled flag changes with background & manual due execution, and multi-environment flag promotion (automatically opening Change Requests for protected environments).
+- **Real PostgreSQL 16 CI Suite (`F23`):** Postgres 16 container integration test suite in CI covering `PostgresStorage` governance, webhooks, schedules, telemetry, audit chain verification, and `LISTEN/NOTIFY`.
+- **Scoped RBAC & Browser OIDC PKCE SSO (`F24`):** Per-project and per-environment role grants in `ADMIN_TOKENS`, `GET /api/v1/auth/config` discovery, and Admin Console PKCE "Sign in with SSO" authentication flow.
+- **Visual Prerequisite Editor, Flag Archival & Web Dev Overrides (`F25`):** Visual prerequisites builder and archive metadata toggles in the Admin Console flag dialog, plus `setOverride`/`clearOverride`/`applyUrlOverrides` in `@pallattu/flags-web`.
+- **Docs & Playground Refresh (`F26`):** Interactive prerequisite cascade demo and updated governance/telemetry guides at https://flags.pallattu.dev/.
 
 ## [0.1.0] - 2026-12-16
 

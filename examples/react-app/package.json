@@ -7,8 +7,8 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@pallattu/flags-react": "^0.1.0",
-    "@pallattu/flags-web": "^0.1.0",
+    "@pallattu/flags-react": "^0.2.0",
+    "@pallattu/flags-web": "^0.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

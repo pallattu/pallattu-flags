@@ -103,6 +103,14 @@ function createInitialDemoDoc(): FlagsDocument {
         defaultVariant: "on",
         disabledVariant: "off",
       },
+      "express-checkout": {
+        type: "boolean",
+        state: "ENABLED",
+        variants: { on: true, off: false },
+        defaultVariant: "on",
+        disabledVariant: "off",
+        prerequisites: [{ flagKey: "new-checkout", variant: "on" }],
+      },
     },
   };
 }

@@ -19,6 +19,7 @@ pallattu:
     server-url: https://flags.internal
     api-key: \${PALLATTU_SERVER_KEY}
     sync-mode: SSE
+    telemetry-enabled: true
 
 // Service usage
 @Service
@@ -78,7 +79,8 @@ await OpenFeature.setProviderAndWait(
   new PallattuServerProvider({
     serverUrl: process.env.PALLATTU_SERVER_URL,
     apiKey: process.env.PALLATTU_SERVER_KEY,
-    syncMode: "sse"
+    syncMode: "sse",
+    telemetry: { enabled: true }
   })
 );
 
@@ -121,7 +123,8 @@ function CheckoutView() {
 }`,
     notes: [
       "Evaluates flags remotely via POST /ofrep/v1/evaluate/flags so targeting rules never reach browser DevTools.",
-      "Hydrates synchronously from localStorage cache to prevent render flicker."
+      "Hydrates synchronously from localStorage cache to prevent render flicker.",
+      "Supports QA/dev overrides via webClient.setOverride() and webClient.applyUrlOverrides()."
     ]
   },
   {
@@ -174,6 +177,31 @@ node server/dist/index.js`,
     notes: [
       "Exposes /healthz, /readyz, and Prometheus /metrics out of the box.",
       "Helm chart and Terraform starters live under deploy/helm, deploy/aws, and deploy/gcp."
+    ]
+  },
+  {
+    id: "governance",
+    title: "Governance, Auditing & Webhooks",
+    summary: "Protected environments (4-eyes), tamper-evident audit chains, signed webhooks, scheduled changes, and OIDC PKCE.",
+    highlights: ["SHA-256 Audit Chain", "HMAC Webhooks", "Scoped RBAC", "OIDC PKCE SSO"],
+    code: `# Multi-environment scoped RBAC + OIDC PKCE SSO
+ADMIN_TOKENS='{"tok_dev":{"role":"viewer","environments":{"default-dev":"editor"}}}' \\
+OIDC_ISSUER=https://idp.example.com \\
+OIDC_CLIENT_ID=pallattu-console \\
+node server/dist/index.js
+
+# Protect production (blocks direct PUT with 409 and rejects self-approval with 403)
+curl -X PATCH https://flags.internal/api/v1/admin/environments/default-prod/settings \\
+  -H "Authorization: Bearer tok_adm" \\
+  -d '{"requireApproval":true}'
+
+# Verify tamper-evident audit hash chain and export CSV
+curl https://flags.internal/api/v1/admin/audit/verify
+curl "https://flags.internal/api/v1/admin/audit?format=csv"`,
+    notes: [
+      "Every mutation records before/after diffs chained by prevHash and entryHash.",
+      "Webhooks sign payloads with HMAC-SHA256 in X-Pallattu-Signature and record delivery attempts.",
+      "Flag prerequisites and timed scheduled changes sync to both TypeScript and Java cores."
     ]
   }
 ];

@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@openfeature/server-sdk": "^1.23.0",
-    "@pallattu/flags": "^0.1.0",
-    "@pallattu/flags-openfeature-server": "^0.1.0"
+    "@pallattu/flags": "^0.2.0",
+    "@pallattu/flags-openfeature-server": "^0.2.0"
   }
 }

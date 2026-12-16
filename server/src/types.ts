@@ -4,6 +4,12 @@ export type ApiKeyType = "server" | "client";
 
 export type AdminRole = "viewer" | "editor" | "admin";
 
+export interface ScopedAdminGrant {
+  role: AdminRole;
+  projects?: Record<string, AdminRole>;
+  environments?: Record<string, AdminRole>;
+}
+
 export interface OidcConfig {
   issuer?: string;
   audience?: string;
@@ -12,6 +18,10 @@ export interface OidcConfig {
   roleClaim?: string;
   adminGroups?: string[];
   editorGroups?: string[];
+  clientId?: string;
+  authorizationEndpoint?: string;
+  tokenEndpoint?: string;
+  scopes?: string;
 }
 
 export interface Project {
@@ -167,7 +177,7 @@ export interface ServerConfig {
   host?: string;
   port?: number;
   adminToken?: string;
-  adminTokens?: Record<string, AdminRole>;
+  adminTokens?: Record<string, AdminRole | ScopedAdminGrant>;
   oidc?: OidcConfig;
   snapshotOutDir?: string;
   uiDir?: string;

@@ -190,4 +190,30 @@ describe("PallattuWebClient", () => {
     const gzipped = gzipSync(combined);
     expect(gzipped.byteLength).toBeLessThan(5 * 1024);
   });
+
+  it("supports local QA overrides and URL query overrides", () => {
+    const client = new PallattuWebClient({
+      syncMode: "static",
+      cacheKey: false,
+      initialFlags: {
+        "new-nav": { key: "new-nav", value: false, variant: "off", reason: "STATIC" },
+      },
+    });
+
+    expect(client.getBooleanValue("new-nav", false)).toBe(false);
+    client.setOverride("new-nav", true);
+    expect(client.getBooleanValue("new-nav", false)).toBe(true);
+    expect(client.getOverrides()).toEqual({ "new-nav": true });
+
+    const applied = client.applyUrlOverrides("?pf_flag_theme=dark&pf_flag_limit=25");
+    expect(applied).toBe(2);
+    expect(client.getStringValue("theme", "light")).toBe("dark");
+    expect(client.getNumberValue("limit", 10)).toBe(25);
+
+    client.clearOverride("new-nav");
+    expect(client.getBooleanValue("new-nav", false)).toBe(false);
+    client.clearAllOverrides();
+    expect(client.getOverrides()).toEqual({});
+    client.close();
+  });
 });

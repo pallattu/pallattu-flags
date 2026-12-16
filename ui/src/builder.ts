@@ -49,12 +49,20 @@ export interface VisualRule {
   allocations: VisualRolloutAllocation[];
 }
 
+export interface VisualPrerequisiteRow {
+  flagKey: string;
+  variant: string;
+}
+
 export interface VisualFlagState {
   type: UiFlagDefinition["type"];
   state: UiFlagDefinition["state"];
   variants: VisualVariantRow[];
   defaultVariant: string;
   disabledVariant: string;
+  archived: boolean;
+  extraMetadata: Record<string, string | number | boolean>;
+  prerequisites: VisualPrerequisiteRow[];
   rules: VisualRule[];
 }
 
@@ -137,9 +145,24 @@ export function deserializeVisualFlag(flag?: UiFlagDefinition): VisualFlagState 
       ],
       defaultVariant: "off",
       disabledVariant: "",
+      archived: false,
+      extraMetadata: {},
+      prerequisites: [],
       rules: [],
     };
   }
+
+  const extraMetadata: Record<string, string | number | boolean> = {};
+  for (const [mk, mv] of Object.entries(flag.metadata ?? {})) {
+    if (mk !== "archived") {
+      extraMetadata[mk] = mv;
+    }
+  }
+  const archived = flag.metadata?.archived === true;
+  const prerequisites: VisualPrerequisiteRow[] = (flag.prerequisites ?? []).map((p) => ({
+    flagKey: p.flagKey,
+    variant: p.variant,
+  }));
 
   const variants: VisualVariantRow[] = Object.entries(flag.variants).map(([key, val]) => ({
     key,
@@ -188,6 +211,9 @@ export function deserializeVisualFlag(flag?: UiFlagDefinition): VisualFlagState 
     variants,
     defaultVariant: flag.defaultVariant,
     disabledVariant: flag.disabledVariant ?? "",
+    archived,
+    extraMetadata,
+    prerequisites,
     rules,
   };
 }
@@ -238,6 +264,14 @@ export function serializeVisualFlag(visual: VisualFlagState): UiFlagDefinition {
     return rule;
   });
 
+  const metadata: Record<string, string | number | boolean> = {
+    ...visual.extraMetadata,
+    ...(visual.archived ? { archived: true } : {}),
+  };
+  const prerequisites = visual.prerequisites
+    .map((p) => ({ flagKey: p.flagKey.trim(), variant: p.variant.trim() }))
+    .filter((p) => p.flagKey.length > 0 && p.variant.length > 0);
+
   return {
     type: visual.type,
     state: visual.state,
@@ -246,6 +280,8 @@ export function serializeVisualFlag(visual: VisualFlagState): UiFlagDefinition {
     ...(visual.disabledVariant.trim()
       ? { disabledVariant: visual.disabledVariant.trim() }
       : {}),
+    ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+    ...(prerequisites.length > 0 ? { prerequisites } : {}),
     rules,
   };
 }

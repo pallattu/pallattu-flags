@@ -59,3 +59,11 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
 - [x] **F22: Flag Prerequisites, Scheduled Changes & Environment Promotion (`spec/`, `packages/core`, `java/`, `server/`, `ui/`)**
   - Extended Flag Schema v1, golden conformance suite (`cases.json`), `@pallattu/flags`, and `pallattu-flags-core` with transitive `prerequisites` evaluation and cycle detection.
   - Added timed `scheduled_changes` (create/list/cancel/due-execution worker) and environment promotion (`POST /api/v1/admin/environments/:sourceEnvId/promote`, opening a Change Request automatically when targeting a protected environment) plus Admin Console UI controls.
+- [x] **F23: Real PostgreSQL 16 CI Suite (`server/test/postgres.test.ts`, `.github/workflows/ci.yml`)**
+  - Added Postgres 16 service container integration tests in CI covering `PostgresStorage` audit chains, 4-eyes Change Requests, webhooks, schedules, telemetry, and real `LISTEN/NOTIFY` propagation.
+- [x] **F24: Per-Project/Environment Scoped RBAC & Admin UI Browser OIDC PKCE SSO (`server/`, `ui/`)**
+  - Added scoped token grants (`projects` / `environments` overrides in `ADMIN_TOKENS`), `GET /api/v1/auth/config` discovery, and pure Web Crypto PKCE Sign in with SSO in the Admin Console.
+- [x] **F25: Visual Prerequisite Editor, Flag Archival & Web Dev Overrides (`ui/`, `packages/web`)**
+  - Added visual prerequisite rows, flag archival toggles/filtering in the Admin Console, and `setOverride`/`clearOverride`/`applyUrlOverrides` in `@pallattu/flags-web`.
+- [x] **F26: Refresh Live Docs & Playground and Publish `v0.2.0` (`index.html`, `site/`, `CHANGELOG.md`)**
+  - Updated live playground with cascading `express-checkout` prerequisites and new governance/telemetry docs, bumped all JS/Java packages to `0.2.0`, and tagged release `v0.2.0`.

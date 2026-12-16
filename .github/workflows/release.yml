@@ -114,6 +114,16 @@ jobs:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: cd java && ./mvnw -B -Prelease -DskipTests deploy
+      - name: Publish Java modules to Maven Central (when configured)
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+        run: |
+          if [ -z "${CENTRAL_USERNAME:-}" ] || [ -z "${CENTRAL_PASSWORD:-}" ]; then
+            echo "Maven Central secrets are not set; skipping Central publish."
+            exit 0
+          fi
+          cd java && ./mvnw -B -Prelease,central -DskipTests deploy
       - name: Collect Java JARs for GitHub Release
         run: |
           mkdir -p dist-jars

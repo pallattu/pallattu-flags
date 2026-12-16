@@ -11,7 +11,16 @@ export interface UiFlagDefinition {
   defaultVariant: string;
   disabledVariant?: string;
   metadata?: Record<string, string | number | boolean>;
+  prerequisites?: Array<{ flagKey: string; variant: string }>;
   rules?: unknown[];
+}
+
+export interface UiAuthConfig {
+  ssoEnabled: boolean;
+  clientId?: string;
+  authorizationEndpoint?: string;
+  tokenEndpoint?: string;
+  scopes?: string;
 }
 
 export interface UiSegment {
@@ -185,9 +194,21 @@ export class AdminApiClient {
     return data as T;
   }
 
-  async whoami(): Promise<{ role: string; actor?: string; authMode?: string }> {
+  async getAuthConfig(): Promise<UiAuthConfig> {
+    return this.request<UiAuthConfig>("/api/v1/auth/config");
+  }
+
+  async whoami(scope?: { projectId?: string; environmentId?: string }): Promise<{
+    role: string;
+    actor?: string;
+    authMode?: string;
+  }> {
+    const params = new URLSearchParams();
+    if (scope?.projectId) params.set("projectId", scope.projectId);
+    if (scope?.environmentId) params.set("environmentId", scope.environmentId);
+    const qs = params.toString();
     return this.request<{ role: string; actor?: string; authMode?: string }>(
-      "/api/v1/admin/whoami"
+      `/api/v1/admin/whoami${qs ? `?${qs}` : ""}`
     );
   }
 
