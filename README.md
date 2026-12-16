@@ -2,7 +2,7 @@
 
 A self-hosted, cloud-agnostic feature toggling platform built on the OpenFeature specification (including OFREP) with zero-runtime-dependency core SDKs.
 
-[Live Docs & Interactive Playground](https://pallattu.github.io/pallattu-flags/) | [Integration Recipes](docs/recipes.md) | [Roadmap](BACKLOG.md) | [Spec v1](spec/v1/protocol.md)
+[Live Docs & Interactive Playground](https://flags.pallattu.dev/) | [Integration Recipes](docs/recipes.md) | [Roadmap](BACKLOG.md) | [Spec v1](spec/v1/protocol.md)
 
 Designed for teams that want to run feature flag infrastructure inside their own cloud accounts (AWS, GCP, Azure, or on-prem) without third-party SaaS lock-in, heavy runtime dependency trees, or user attribute data leaving their network.
 
