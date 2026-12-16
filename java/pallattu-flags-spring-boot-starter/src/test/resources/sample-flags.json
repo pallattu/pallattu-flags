@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "1.0",
+  "revision": "rev-spring-1",
+  "flags": {
+    "beta-billing": {
+      "type": "boolean",
+      "state": "ENABLED",
+      "variants": { "on": true, "off": false },
+      "defaultVariant": "on"
+    },
+    "legacy-killswitch": {
+      "type": "boolean",
+      "state": "ENABLED",
+      "variants": { "on": true, "off": false },
+      "defaultVariant": "off"
+    }
+  }
+}

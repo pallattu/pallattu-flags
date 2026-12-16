@@ -15,10 +15,12 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
 - [x] **F4: OpenFeature TypeScript Providers & Framework SDKs**
   - Built `@pallattu/flags-openfeature-server` (`PallattuServerProvider`) and `@pallattu/flags-openfeature-web` (`PallattuWebProvider`) wrapping the zero-dependency cores and forwarding configuration-change and error events.
   - Built `@pallattu/flags-react` (`FlagsProvider` and `useSyncExternalStore`-based hooks) and `@pallattu/flags-angular` (`provideFeatureFlags`, reactive `Signal` injectors, `createFeatureFlagGuard`, and standalone `FeatureFlagDirective`); verified with `npm run typecheck && npm run build && npm test` (9 suites, 51/51 tests passed).
-- [ ] **F5: Zero-Dependency Java 17+ Core Engine & Conformance Parity (`java/pallattu-flags-core`)**
-  - Build pure-JDK 17+ `pallattu-flags-core` with zero third-party runtime dependencies, passing 100% of `spec/v1/conformance/cases.json`, plus `java.net.http.HttpClient` HTTP/SSE sync and atomic in-memory snapshots.
-- [ ] **F6: OpenFeature Java Provider & Spring Boot Starter**
-  - Build `pallattu-flags-openfeature` (`FeatureProvider` adapter) and `pallattu-flags-spring-boot-starter` (`application.yml` configuration, Spring Security context resolution, Actuator health indicator, Micrometer metrics, and `@FeatureGate` support).
+- [x] **F5: Zero-Dependency Java 17+ Core Engine & Conformance Parity (`java/pallattu-flags-core`)**
+  - Implemented pure-JDK 17+ `SimpleJson`, `MurmurHash3`, `Semver`, immutable records/enums, `FlagsDocumentValidator`, `FlagsDocumentJson`, `FlagEvaluator`, and `PallattuFlagsClient` using `java.net.http.HttpClient` for static, HTTP polling (`ETag`/`304`), and SSE streaming synchronization.
+  - Verified zero third-party runtime dependencies in [java/pallattu-flags-core/pom.xml](java/pallattu-flags-core/pom.xml) and 41/41 passing JUnit 5 tests (`MurmurHash3Test`, `FlagsDocumentValidatorTest`, `PallattuFlagsClientTest`, and 34 assertions in `ConformanceTest`) via `./mvnw -B verify`.
+- [x] **F6: OpenFeature Java Provider & Spring Boot Starter**
+  - Built `java/pallattu-flags-openfeature` (`PallattuOpenFeatureProvider` implementing `EventProvider` with configuration-change and error event forwarding).
+  - Built `java/pallattu-flags-spring-boot-starter` (`PallattuFlagsProperties`, `PallattuFlagsAutoConfiguration`, `@FeatureGate` + `FeatureGateAspect`, `PallattuFlagsHealthIndicator`, `PallattuFlagsMetricsHook`, and `SpringSecurityContextResolver`); verified across all 4 reactor modules via `./mvnw -B verify`.
 - [ ] **F7: Self-Hosted Control Plane, Ruleset Sync (HTTP/SSE) & OFREP API (`server/`)**
   - Build a single-container self-hosted server supporting SQLite (zero-config local/small deployments) and PostgreSQL (`LISTEN/NOTIFY` multi-replica fan-out), project/environment/flag CRUD, API key scoping, audit logging, `/api/v1/sync/*`, and `/ofrep/v1/*`.
 - [ ] **F8: Self-Hosted Admin Web Console (`ui/`)**
