@@ -1,0 +1,72 @@
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createServerApp } from "./app.js";
+import type { StorageAdapter } from "./storage/interface.js";
+import { PostgresStorage } from "./storage/postgres.js";
+import { SqliteStorage } from "./storage/sqlite.js";
+
+export { createServerApp } from "./app.js";
+export type { ServerApp } from "./app.js";
+export { EnvironmentChangeBus } from "./pubsub.js";
+export { MetricsRegistry } from "./metrics.js";
+export type { StorageAdapter } from "./storage/interface.js";
+export { SqliteStorage } from "./storage/sqlite.js";
+export { PostgresStorage } from "./storage/postgres.js";
+export type {
+  ApiKeyRecord,
+  ApiKeyType,
+  AuditEntry,
+  CreatedApiKey,
+  Environment,
+  Project,
+  ServerConfig,
+} from "./types.js";
+
+function resolveDefaultUiDir(): string | undefined {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidate = resolve(here, "../../ui/public");
+  return existsSync(candidate) ? candidate : undefined;
+}
+
+export async function startServerFromEnv(): Promise<void> {
+  const storageType = process.env.STORAGE_TYPE ?? "sqlite";
+  const storage: StorageAdapter =
+    storageType === "postgres"
+      ? new PostgresStorage(
+          process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/pallattu_flags"
+        )
+      : new SqliteStorage(process.env.SQLITE_PATH ?? "./data/pallattu-flags.sqlite");
+
+  await storage.init();
+  const bootstrap = await storage.ensureBootstrap();
+
+  const port = Number(process.env.PORT ?? "8080");
+  const host = process.env.HOST ?? "0.0.0.0";
+  const app = createServerApp(storage, {
+    port,
+    host,
+    adminToken: process.env.ADMIN_TOKEN,
+    uiDir: process.env.UI_DIR ?? resolveDefaultUiDir(),
+    corsOrigin: process.env.CORS_ORIGIN ?? "*",
+  });
+
+  const info = await app.listen(port, host);
+  console.log(
+    `Pallattu Flags server listening on ${info.url} (project=${bootstrap.project.id}, storage=${storageType})`
+  );
+
+  const shutdown = () => {
+    void app.close().then(() => process.exit(0));
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
+const isEntrypoint =
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isEntrypoint) {
+  void startServerFromEnv();
+}

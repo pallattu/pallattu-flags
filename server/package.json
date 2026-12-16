@@ -1,0 +1,31 @@
+{
+  "name": "@pallattu/flags-server",
+  "version": "0.1.0",
+  "description": "Self-hosted control plane, ruleset sync (HTTP + SSE), and OFREP evaluation server for Pallattu Flags.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./app": {
+      "types": "./dist/app.d.ts",
+      "import": "./dist/app.js"
+    }
+  },
+  "bin": {
+    "pallattu-flags-server": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node ./dist/index.js"
+  },
+  "author": "Jacob George",
+  "license": "MIT",
+  "dependencies": {
+    "@pallattu/flags": "^0.1.0"
+  }
+}

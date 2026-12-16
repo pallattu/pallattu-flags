@@ -21,10 +21,11 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
 - [x] **F6: OpenFeature Java Provider & Spring Boot Starter**
   - Built `java/pallattu-flags-openfeature` (`PallattuOpenFeatureProvider` implementing `EventProvider` with configuration-change and error event forwarding).
   - Built `java/pallattu-flags-spring-boot-starter` (`PallattuFlagsProperties`, `PallattuFlagsAutoConfiguration`, `@FeatureGate` + `FeatureGateAspect`, `PallattuFlagsHealthIndicator`, `PallattuFlagsMetricsHook`, and `SpringSecurityContextResolver`); verified across all 4 reactor modules via `./mvnw -B verify`.
-- [ ] **F7: Self-Hosted Control Plane, Ruleset Sync (HTTP/SSE) & OFREP API (`server/`)**
-  - Build a single-container self-hosted server supporting SQLite (zero-config local/small deployments) and PostgreSQL (`LISTEN/NOTIFY` multi-replica fan-out), project/environment/flag CRUD, API key scoping, audit logging, `/api/v1/sync/*`, and `/ofrep/v1/*`.
-- [ ] **F8: Self-Hosted Admin Web Console (`ui/`)**
-  - Build the web UI for managing projects, environments, flags, targeting rules, reusable segments, percentage rollouts, API keys, and audit logs.
+- [x] **F7: Self-Hosted Control Plane, Ruleset Sync (HTTP/SSE) & OFREP API (`server/`)**
+  - Built `@pallattu/flags-server` (`server/`) with `SqliteStorage` (`node:sqlite` WAL mode) and `PostgresStorage` (`LISTEN/NOTIFY` multi-replica fan-out), project/environment/flag/segment CRUD, SHA-256 hashed API keys (`server` vs `client`), audit logs, `/healthz`, `/readyz`, Prometheus `/metrics`, `/api/v1/sync/*` (`ETag`/`304` + SSE `snapshot`), and `/ofrep/v1/*` (bulk/single evaluation + SSE `invalidate` without leaking raw rules).
+  - Verified end-to-end integration with real `PallattuFlagsClient` and `PallattuWebClient` in `server/test/server.test.ts` (3/3 suites passing).
+- [x] **F8: Self-Hosted Admin Web Console (`ui/`)**
+  - Built `@pallattu/flags-ui` (`ui/`) with zero runtime dependencies, `color-scheme: light dark` + `light-dark()` tokens, native `<dialog>` modals, responsive container-query tables, XSS-safe DOM updates, and tabs for Flags, Segments, Live Evaluator, API Keys, Audit Log, and JSON Sync; verified in `ui/test/ui.test.ts`.
 - [ ] **F9: Type-Safe Flag Codegen CLI & GitOps Import/Export (`packages/cli`)**
   - Build a CLI that generates typed TypeScript definitions and Java records/enums from `FlagsDocument` v1 schemas, plus GitOps diff/import/export commands.
 - [ ] **F10: Cloud-Agnostic Deployment Kit, CI/CD & Release Workflows (`deploy/`, `.github/workflows/`)**

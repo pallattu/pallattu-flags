@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Pallattu Flags Console</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Pallattu Flags</h1>
+      <span class="badge" id="revision-badge">rev: -</span>
+    </div>
+    <div class="controls">
+      <label class="control-group">
+        <span>Project</span>
+        <select id="project-select" aria-label="Project"></select>
+      </label>
+      <label class="control-group">
+        <span>Environment</span>
+        <select id="env-select" aria-label="Environment"></select>
+      </label>
+      <label class="control-group">
+        <span>Admin Token</span>
+        <input id="admin-token-input" type="password" placeholder="Optional Bearer token" autocomplete="off">
+      </label>
+      <button type="button" id="refresh-btn" class="btn">Refresh</button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Console Sections">
+    <button type="button" class="tab-btn active" data-tab="flags" aria-selected="true">Flags</button>
+    <button type="button" class="tab-btn" data-tab="segments" aria-selected="false">Segments</button>
+    <button type="button" class="tab-btn" data-tab="evaluator" aria-selected="false">Evaluator</button>
+    <button type="button" class="tab-btn" data-tab="keys" aria-selected="false">API Keys</button>
+    <button type="button" class="tab-btn" data-tab="audit" aria-selected="false">Audit Log</button>
+    <button type="button" class="tab-btn" data-tab="json" aria-selected="false">JSON Sync</button>
+  </nav>
+
+  <main class="container">
+    <p id="status-banner" class="status-banner" role="status" aria-live="polite"></p>
+
+    <section id="panel-flags" class="panel">
+      <div class="panel-header">
+        <h2 id="flags-caption">Feature Flags</h2>
+        <button type="button" id="new-flag-btn" class="btn primary">New Flag</button>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="flags-caption" class="table-wrapper">
+        <table class="flags-table">
+          <thead>
+            <tr>
+              <th>Flag Key</th>
+              <th>Type</th>
+              <th>State</th>
+              <th>Default Variant</th>
+              <th>Rules</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="flags-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-segments" class="panel" hidden>
+      <div class="panel-header">
+        <h2 id="segments-caption">Reusable Segments</h2>
+        <button type="button" id="new-segment-btn" class="btn primary">New Segment</button>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="segments-caption" class="table-wrapper">
+        <table class="segments-table">
+          <thead>
+            <tr>
+              <th>Segment Key</th>
+              <th>Conditions</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="segments-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-evaluator" class="panel" hidden>
+      <div class="panel-header">
+        <h2>Live Context Evaluator</h2>
+        <button type="button" id="run-eval-btn" class="btn primary">Evaluate All</button>
+      </div>
+      <label class="stack">
+        <span>Evaluation Context (JSON)</span>
+        <textarea id="eval-context-input" rows="5">{ "targetingKey": "user-123", "plan": "pro" }</textarea>
+      </label>
+      <div tabindex="0" role="region" aria-label="Evaluation Results" class="table-wrapper">
+        <table class="eval-table">
+          <thead>
+            <tr>
+              <th>Flag Key</th>
+              <th>Value</th>
+              <th>Variant</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody id="eval-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-keys" class="panel" hidden>
+      <div class="panel-header">
+        <h2 id="keys-caption">Environment API Keys</h2>
+        <form id="create-key-form" class="inline-form">
+          <input id="key-name-input" type="text" placeholder="Key label (e.g. spring-api)" required>
+          <select id="key-type-select" aria-label="Key type">
+            <option value="server">Server (Ruleset Sync)</option>
+            <option value="client">Client (OFREP Only)</option>
+          </select>
+          <button type="submit" class="btn primary">Create Key</button>
+        </form>
+      </div>
+      <div id="new-key-secret" class="secret-box" hidden>
+        <strong>Copy this API key now (shown once):</strong>
+        <code id="new-key-secret-value"></code>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="keys-caption" class="table-wrapper">
+        <table class="keys-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Prefix</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="keys-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-audit" class="panel" hidden>
+      <div class="panel-header">
+        <h2 id="audit-caption">Audit Log</h2>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="audit-caption" class="table-wrapper">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Actor</th>
+              <th>Action</th>
+              <th>Target</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="audit-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-json" class="panel" hidden>
+      <div class="panel-header">
+        <h2>FlagsDocument v1 Import / Export</h2>
+        <button type="button" id="apply-json-btn" class="btn primary">Save Document JSON</button>
+      </div>
+      <textarea id="doc-json-editor" rows="18" aria-label="FlagsDocument JSON"></textarea>
+    </section>
+  </main>
+
+  <dialog id="flag-dialog" aria-labelledby="flag-dialog-title" closedby="any">
+    <h1 id="flag-dialog-title">Flag Definition</h1>
+    <form id="flag-form" method="dialog" class="dialog-form">
+      <label class="stack">
+        <span>Flag Key</span>
+        <input id="flag-key-input" type="text" required placeholder="new-checkout">
+      </label>
+      <div class="row-2">
+        <label class="stack">
+          <span>Type</span>
+          <select id="flag-type-input">
+            <option value="boolean">boolean</option>
+            <option value="string">string</option>
+            <option value="number">number</option>
+            <option value="object">object</option>
+          </select>
+        </label>
+        <label class="stack">
+          <span>State</span>
+          <select id="flag-state-input">
+            <option value="ENABLED">ENABLED</option>
+            <option value="DISABLED">DISABLED</option>
+          </select>
+        </label>
+      </div>
+      <label class="stack">
+        <span>Variants (JSON object)</span>
+        <textarea id="flag-variants-input" rows="4">{ "on": true, "off": false }</textarea>
+      </label>
+      <div class="row-2">
+        <label class="stack">
+          <span>Default Variant</span>
+          <input id="flag-default-input" type="text" value="off" required>
+        </label>
+        <label class="stack">
+          <span>Disabled Variant (optional)</span>
+          <input id="flag-disabled-input" type="text" placeholder="Optional">
+        </label>
+      </div>
+      <label class="stack">
+        <span>Targeting Rules (JSON array)</span>
+        <textarea id="flag-rules-input" rows="5">[]</textarea>
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn">Cancel</button>
+        <button type="submit" value="save" class="btn primary">Save Flag</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="segment-dialog" aria-labelledby="segment-dialog-title" closedby="any">
+    <h1 id="segment-dialog-title">Segment Definition</h1>
+    <form id="segment-form" method="dialog" class="dialog-form">
+      <label class="stack">
+        <span>Segment Key</span>
+        <input id="segment-key-input" type="text" required placeholder="beta-users">
+      </label>
+      <label class="stack">
+        <span>Conditions (JSON array)</span>
+        <textarea id="segment-conditions-input" rows="6">[{ "attribute": "plan", "operator": "eq", "value": "pro" }]</textarea>
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn">Cancel</button>
+        <button type="submit" value="save" class="btn primary">Save Segment</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-dialog-title">
+    <h1 id="confirm-dialog-title">Confirm Deletion</h1>
+    <p id="confirm-dialog-message"></p>
+    <form method="dialog" class="dialog-actions">
+      <button type="submit" value="cancel" class="btn" autofocus>Cancel</button>
+      <button type="submit" value="confirm" class="btn danger">Delete</button>
+    </form>
+  </dialog>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

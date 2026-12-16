@@ -1,0 +1,13 @@
+{
+  "name": "@pallattu/flags-ui",
+  "version": "0.1.0",
+  "description": "Zero-dependency accessible Admin Web Console for Pallattu Flags.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "author": "Jacob George",
+  "license": "MIT",
+  "dependencies": {}
+}
