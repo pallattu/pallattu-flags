@@ -12,6 +12,7 @@
     <div class="brand">
       <h1>Pallattu Flags</h1>
       <span class="badge" id="revision-badge">rev: -</span>
+      <span class="badge" id="role-badge">role: -</span>
     </div>
     <div class="controls">
       <label class="control-group">
@@ -193,24 +194,34 @@
           </select>
         </label>
       </div>
-      <label class="stack">
-        <span>Variants (JSON object)</span>
-        <textarea id="flag-variants-input" rows="4">{ "on": true, "off": false }</textarea>
-      </label>
+      <div class="builder-section">
+        <div class="builder-header">
+          <strong>Variants</strong>
+          <button type="button" id="add-variant-btn" class="btn small">Add Variant</button>
+        </div>
+        <div id="variants-builder" class="builder-list"></div>
+      </div>
       <div class="row-2">
         <label class="stack">
           <span>Default Variant</span>
-          <input id="flag-default-input" type="text" value="off" required>
+          <select id="flag-default-input" required></select>
         </label>
         <label class="stack">
           <span>Disabled Variant (optional)</span>
-          <input id="flag-disabled-input" type="text" placeholder="Optional">
+          <select id="flag-disabled-input"></select>
         </label>
       </div>
-      <label class="stack">
-        <span>Targeting Rules (JSON array)</span>
-        <textarea id="flag-rules-input" rows="5">[]</textarea>
-      </label>
+      <div class="builder-section">
+        <div class="builder-header">
+          <strong>Targeting Rules &amp; Percentage Rollouts</strong>
+          <button type="button" id="add-rule-btn" class="btn small">Add Rule</button>
+        </div>
+        <div id="rules-builder" class="builder-list"></div>
+      </div>
+      <details class="json-preview">
+        <summary>Advanced JSON Preview</summary>
+        <pre id="flag-json-preview"></pre>
+      </details>
       <div class="dialog-actions">
         <button type="submit" value="cancel" class="btn">Cancel</button>
         <button type="submit" value="save" class="btn primary">Save Flag</button>

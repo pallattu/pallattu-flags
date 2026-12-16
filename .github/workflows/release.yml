@@ -19,12 +19,12 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
           cache: maven
-      - run: npm ci && npm run typecheck && npm run build && npm test
+      - run: npm ci && npm run build && npm run typecheck && npm test && npm run build:demo
       - run: cd java && ./mvnw -B verify
 
   container:
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import {
   createServer,
   type IncomingMessage,
@@ -18,7 +18,19 @@ import {
 import { MetricsRegistry } from "./metrics.js";
 import { EnvironmentChangeBus } from "./pubsub.js";
 import type { StorageAdapter } from "./storage/interface.js";
-import type { ApiKeyRecord, ApiKeyType, Environment, ServerConfig } from "./types.js";
+import type {
+  AdminRole,
+  ApiKeyRecord,
+  ApiKeyType,
+  Environment,
+  ServerConfig,
+} from "./types.js";
+
+const ROLE_RANK: Record<AdminRole, number> = {
+  viewer: 1,
+  editor: 2,
+  admin: 3,
+};
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -135,16 +147,66 @@ export function createServerApp(
     res.setHeader("Access-Control-Expose-Headers", "ETag");
   };
 
-  const requireAdmin = (req: IncomingMessage, res: ServerResponse): boolean => {
-    if (!config.adminToken) {
-      return true;
+  const tokenMap = new Map<string, AdminRole>();
+  if (config.adminTokens) {
+    for (const [token, role] of Object.entries(config.adminTokens)) {
+      if (token && (role === "viewer" || role === "editor" || role === "admin")) {
+        tokenMap.set(token, role);
+      }
+    }
+  }
+  if (config.adminToken) {
+    tokenMap.set(config.adminToken, "admin");
+  }
+
+  const writeSnapshot = (env: Environment): void => {
+    if (!config.snapshotOutDir) {
+      return;
+    }
+    const dir = resolve(config.snapshotOutDir);
+    mkdirSync(dir, { recursive: true });
+    const safeId = env.id.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const jsonPayload = `${JSON.stringify(env.document, null, 2)}\n`;
+    const digest = createHash("sha256").update(jsonPayload).digest("hex");
+    const jsonTarget = resolve(dir, `${safeId}.json`);
+    const jsonTmp = resolve(dir, `${safeId}.json.tmp`);
+    writeFileSync(jsonTmp, jsonPayload, "utf8");
+    renameSync(jsonTmp, jsonTarget);
+
+    const shaTarget = resolve(dir, `${safeId}.sha256`);
+    const shaTmp = resolve(dir, `${safeId}.sha256.tmp`);
+    writeFileSync(shaTmp, `${digest}  ${safeId}.json\n`, "utf8");
+    renameSync(shaTmp, shaTarget);
+  };
+
+  const publishEnvironment = (env: Environment): void => {
+    bus.publish(env);
+    writeSnapshot(env);
+  };
+
+  const requireAdminRole = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    minRole: AdminRole
+  ): AdminRole | null => {
+    if (tokenMap.size === 0) {
+      return "admin";
     }
     const token = extractBearerToken(req);
-    if (token !== config.adminToken) {
+    if (!token) {
       sendJson(res, 401, { error: "Unauthorized" });
-      return false;
+      return null;
     }
-    return true;
+    const role = tokenMap.get(token);
+    if (!role) {
+      sendJson(res, 401, { error: "Unauthorized" });
+      return null;
+    }
+    if (ROLE_RANK[role] < ROLE_RANK[minRole]) {
+      sendJson(res, 403, { error: `Requires ${minRole} role (current: ${role}).` });
+      return null;
+    }
+    return role;
   };
 
   const authenticateApiKey = async (
@@ -363,14 +425,22 @@ export function createServerApp(
       // Admin API
       if (pathname.startsWith("/api/v1/admin/")) {
         recordedRoute = "/api/v1/admin";
-        if (!requireAdmin(req, res)) return;
+
+        if (method === "GET" && pathname === "/api/v1/admin/whoami") {
+          const role = requireAdminRole(req, res, "viewer");
+          if (!role) return;
+          sendJson(res, 200, { role });
+          return;
+        }
 
         if (method === "GET" && pathname === "/api/v1/admin/projects") {
+          if (!requireAdminRole(req, res, "viewer")) return;
           sendJson(res, 200, { projects: await storage.listProjects() });
           return;
         }
 
         if (method === "POST" && pathname === "/api/v1/admin/projects") {
+          if (!requireAdminRole(req, res, "admin")) return;
           const body = (await readJsonBody(req)) as {
             id?: string;
             name?: string;
@@ -395,12 +465,14 @@ export function createServerApp(
         if (projEnvsMatch) {
           const projectId = decodeURIComponent(projEnvsMatch[1]);
           if (method === "GET") {
+            if (!requireAdminRole(req, res, "viewer")) return;
             sendJson(res, 200, {
               environments: await storage.listEnvironments(projectId),
             });
             return;
           }
           if (method === "POST") {
+            if (!requireAdminRole(req, res, "admin")) return;
             const body = (await readJsonBody(req)) as {
               id?: string;
               key?: string;
@@ -427,6 +499,7 @@ export function createServerApp(
         if (envDocMatch) {
           const envId = decodeURIComponent(envDocMatch[1]);
           if (method === "GET") {
+            if (!requireAdminRole(req, res, "viewer")) return;
             const env = await storage.getEnvironment(envId);
             if (!env) {
               sendJson(res, 404, { error: "Environment not found." });
@@ -436,6 +509,8 @@ export function createServerApp(
             return;
           }
           if (method === "PUT") {
+            const role = requireAdminRole(req, res, "admin");
+            if (!role) return;
             const body = (await readJsonBody(req)) as FlagsDocument;
             const validation = validateFlagsDocument(body);
             if (!validation.valid) {
@@ -448,11 +523,11 @@ export function createServerApp(
             const updated = await storage.saveEnvironmentDocument(
               envId,
               body,
-              "admin",
+              role,
               "document.replace",
               envId
             );
-            bus.publish(updated);
+            publishEnvironment(updated);
             sendJson(res, 200, { environment: updated });
             return;
           }
@@ -461,6 +536,8 @@ export function createServerApp(
         const flagUpsertMatch =
           /^\/api\/v1\/admin\/environments\/([^/]+)\/flags\/([^/]+)$/.exec(pathname);
         if (flagUpsertMatch) {
+          const role = requireAdminRole(req, res, "editor");
+          if (!role) return;
           const envId = decodeURIComponent(flagUpsertMatch[1]);
           const flagKey = decodeURIComponent(flagUpsertMatch[2]);
           const env = await storage.getEnvironment(envId);
@@ -489,11 +566,11 @@ export function createServerApp(
             const updated = await storage.saveEnvironmentDocument(
               envId,
               nextDoc,
-              "admin",
+              role,
               "flag.upsert",
               flagKey
             );
-            bus.publish(updated);
+            publishEnvironment(updated);
             sendJson(res, 200, { environment: updated });
             return;
           }
@@ -508,11 +585,11 @@ export function createServerApp(
             const updated = await storage.saveEnvironmentDocument(
               envId,
               nextDoc,
-              "admin",
+              role,
               "flag.delete",
               flagKey
             );
-            bus.publish(updated);
+            publishEnvironment(updated);
             sendJson(res, 200, { environment: updated });
             return;
           }
@@ -521,6 +598,8 @@ export function createServerApp(
         const segMatch =
           /^\/api\/v1\/admin\/environments\/([^/]+)\/segments\/([^/]+)$/.exec(pathname);
         if (segMatch) {
+          const role = requireAdminRole(req, res, "editor");
+          if (!role) return;
           const envId = decodeURIComponent(segMatch[1]);
           const segKey = decodeURIComponent(segMatch[2]);
           const env = await storage.getEnvironment(envId);
@@ -549,11 +628,11 @@ export function createServerApp(
             const updated = await storage.saveEnvironmentDocument(
               envId,
               nextDoc,
-              "admin",
+              role,
               "segment.upsert",
               segKey
             );
-            bus.publish(updated);
+            publishEnvironment(updated);
             sendJson(res, 200, { environment: updated });
             return;
           }
@@ -576,11 +655,11 @@ export function createServerApp(
             const updated = await storage.saveEnvironmentDocument(
               envId,
               nextDoc,
-              "admin",
+              role,
               "segment.delete",
               segKey
             );
-            bus.publish(updated);
+            publishEnvironment(updated);
             sendJson(res, 200, { environment: updated });
             return;
           }
@@ -590,6 +669,8 @@ export function createServerApp(
           pathname
         );
         if (keysMatch) {
+          const role = requireAdminRole(req, res, "admin");
+          if (!role) return;
           const envId = decodeURIComponent(keysMatch[1]);
           if (method === "GET") {
             sendJson(res, 200, { keys: await storage.listApiKeys(envId) });
@@ -608,6 +689,7 @@ export function createServerApp(
               environmentId: envId,
               name: body.name,
               type: body.type,
+              actor: role,
             });
             sendJson(res, 201, { key: created });
             return;
@@ -617,9 +699,11 @@ export function createServerApp(
         const keyDeleteMatch =
           /^\/api\/v1\/admin\/environments\/([^/]+)\/keys\/([^/]+)$/.exec(pathname);
         if (method === "DELETE" && keyDeleteMatch) {
+          const role = requireAdminRole(req, res, "admin");
+          if (!role) return;
           const envId = decodeURIComponent(keyDeleteMatch[1]);
           const keyId = decodeURIComponent(keyDeleteMatch[2]);
-          const revoked = await storage.revokeApiKey(envId, keyId);
+          const revoked = await storage.revokeApiKey(envId, keyId, role);
           sendJson(res, revoked ? 200 : 404, { revoked });
           return;
         }
@@ -627,6 +711,7 @@ export function createServerApp(
         const evalPlaygroundMatch =
           /^\/api\/v1\/admin\/environments\/([^/]+)\/evaluate$/.exec(pathname);
         if (method === "POST" && evalPlaygroundMatch) {
+          if (!requireAdminRole(req, res, "viewer")) return;
           const envId = decodeURIComponent(evalPlaygroundMatch[1]);
           const env = await storage.getEnvironment(envId);
           if (!env) {
@@ -643,6 +728,7 @@ export function createServerApp(
         }
 
         if (method === "GET" && pathname === "/api/v1/admin/audit") {
+          if (!requireAdminRole(req, res, "viewer")) return;
           const envId = url.searchParams.get("environmentId") ?? undefined;
           const limit = Number(url.searchParams.get("limit") ?? "50");
           sendJson(res, 200, {

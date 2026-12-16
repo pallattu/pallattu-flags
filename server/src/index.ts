@@ -14,6 +14,7 @@ export type { StorageAdapter } from "./storage/interface.js";
 export { SqliteStorage } from "./storage/sqlite.js";
 export { PostgresStorage } from "./storage/postgres.js";
 export type {
+  AdminRole,
   ApiKeyRecord,
   ApiKeyType,
   AuditEntry,
@@ -43,10 +44,24 @@ export async function startServerFromEnv(): Promise<void> {
 
   const port = Number(process.env.PORT ?? "8080");
   const host = process.env.HOST ?? "0.0.0.0";
+  let adminTokens: Record<string, "viewer" | "editor" | "admin"> | undefined;
+  if (process.env.ADMIN_TOKENS) {
+    try {
+      adminTokens = JSON.parse(process.env.ADMIN_TOKENS) as Record<
+        string,
+        "viewer" | "editor" | "admin"
+      >;
+    } catch {
+      console.warn("Ignoring invalid ADMIN_TOKENS JSON.");
+    }
+  }
+
   const app = createServerApp(storage, {
     port,
     host,
     adminToken: process.env.ADMIN_TOKEN,
+    adminTokens,
+    snapshotOutDir: process.env.SNAPSHOT_OUT_DIR,
     uiDir: process.env.UI_DIR ?? resolveDefaultUiDir(),
     corsOrigin: process.env.CORS_ORIGIN ?? "*",
   });

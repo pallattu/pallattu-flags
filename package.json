@@ -11,8 +11,10 @@
     "ui"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "dev": "vite",
+    "build": "npm run build -w @pallattu/flags && npm run build -w @pallattu/flags-web && npm run build -w @pallattu/flags-openfeature-server && npm run build -w @pallattu/flags-openfeature-web && npm run build -w @pallattu/flags-react && npm run build -w @pallattu/flags-angular && npm run build -w @pallattu/flags-cli && npm run build -w @pallattu/flags-server && npm run build -w @pallattu/flags-ui",
+    "typecheck": "npm run typecheck -w @pallattu/flags && npm run typecheck -w @pallattu/flags-web && npm run typecheck -w @pallattu/flags-openfeature-server && npm run typecheck -w @pallattu/flags-openfeature-web && npm run typecheck -w @pallattu/flags-react && npm run typecheck -w @pallattu/flags-angular && npm run typecheck -w @pallattu/flags-cli && npm run typecheck -w @pallattu/flags-server && npm run typecheck -w @pallattu/flags-ui",
+    "build:demo": "vite build --base=./ --outDir dist-demo",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -32,6 +34,7 @@
     "react-dom": "^19.3.1",
     "rxjs": "^7.8.2",
     "typescript": "^5.8.0",
+    "vite": "^8.4.4",
     "vitest": "^3.2.0"
   }
 }

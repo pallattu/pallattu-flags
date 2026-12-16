@@ -1,0 +1,16 @@
+server:
+  port: 8090
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+
+pallattu:
+  flags:
+    local-file: classpath:flags.json
+    # For live SSE synchronization against a self-hosted server:
+    # server-url: http://localhost:8080
+    # api-key: ${PALLATTU_SERVER_KEY}
+    # sync-mode: SSE

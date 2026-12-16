@@ -1,0 +1,14 @@
+{
+  "name": "pallattu-flags-angular-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@angular/common": "^19.0.0",
+    "@angular/core": "^19.0.0",
+    "@angular/platform-browser": "^19.0.0",
+    "@angular/router": "^19.0.0",
+    "@pallattu/flags-angular": "^0.1.0",
+    "@pallattu/flags-web": "^0.1.0",
+    "rxjs": "^7.8.0"
+  }
+}

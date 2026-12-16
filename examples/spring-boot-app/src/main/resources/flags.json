@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "1.0",
+  "revision": "demo-1",
+  "flags": {
+    "new-checkout": {
+      "type": "boolean",
+      "state": "ENABLED",
+      "variants": { "on": true, "off": false },
+      "defaultVariant": "off",
+      "rules": [
+        {
+          "conditions": [{ "attribute": "plan", "operator": "eq", "value": "pro" }],
+          "variant": "on"
+        }
+      ]
+    },
+    "banner-copy": {
+      "type": "string",
+      "state": "ENABLED",
+      "variants": { "default": "Standard Checkout", "pro": "Express Pro Checkout" },
+      "defaultVariant": "default",
+      "rules": [
+        {
+          "conditions": [{ "attribute": "plan", "operator": "eq", "value": "pro" }],
+          "variant": "pro"
+        }
+      ]
+    }
+  }
+}

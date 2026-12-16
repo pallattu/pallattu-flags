@@ -4,11 +4,18 @@ import {
   type UiFlagDefinition,
   type UiSegment,
 } from "./api.js";
+import {
+  ALL_OPERATORS,
+  deserializeVisualFlag,
+  serializeVisualFlag,
+  type VisualFlagState,
+} from "./builder.js";
 
 const api = new AdminApiClient();
 let currentEnv: UiEnvironment | null = null;
 let editingFlagKey: string | null = null;
 let editingSegmentKey: string | null = null;
+let visualFlag: VisualFlagState = deserializeVisualFlag();
 let pendingDelete: (() => Promise<void>) | null = null;
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -172,30 +179,296 @@ async function toggleFlagState(key: string, flag: UiFlagDefinition): Promise<voi
   }
 }
 
+function syncJsonPreview(): void {
+  const preview = document.getElementById("flag-json-preview");
+  if (!preview) return;
+  try {
+    preview.textContent = JSON.stringify(serializeVisualFlag(visualFlag), null, 2);
+  } catch (err) {
+    preview.textContent = err instanceof Error ? err.message : String(err);
+  }
+}
+
+function syncVariantSelectors(): void {
+  const defaultSel = document.getElementById("flag-default-input") as HTMLSelectElement | null;
+  const disabledSel = document.getElementById("flag-disabled-input") as HTMLSelectElement | null;
+  const keys = visualFlag.variants.map((v) => v.key.trim()).filter((k) => k.length > 0);
+
+  if (defaultSel) {
+    defaultSel.replaceChildren(
+      ...keys.map((k) => {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = k;
+        return opt;
+      })
+    );
+    if (!keys.includes(visualFlag.defaultVariant) && keys.length > 0) {
+      visualFlag.defaultVariant = keys[0];
+    }
+    defaultSel.value = visualFlag.defaultVariant;
+  }
+
+  if (disabledSel) {
+    const emptyOpt = document.createElement("option");
+    emptyOpt.value = "";
+    emptyOpt.textContent = "(use defaultVariant)";
+    disabledSel.replaceChildren(
+      emptyOpt,
+      ...keys.map((k) => {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = k;
+        return opt;
+      })
+    );
+    disabledSel.value = keys.includes(visualFlag.disabledVariant)
+      ? visualFlag.disabledVariant
+      : "";
+  }
+}
+
+function renderVisualBuilder(): void {
+  const variantsBox = document.getElementById("variants-builder");
+  if (variantsBox) {
+    const rows = visualFlag.variants.map((row, idx) => {
+      const div = el("div", undefined, "builder-row");
+      const keyInput = document.createElement("input");
+      keyInput.type = "text";
+      keyInput.value = row.key;
+      keyInput.placeholder = "variant key";
+      keyInput.addEventListener("input", () => {
+        row.key = keyInput.value;
+        syncVariantSelectors();
+        renderVisualRules();
+        syncJsonPreview();
+      });
+
+      const valInput = document.createElement("input");
+      valInput.type = "text";
+      valInput.value = row.rawValue;
+      valInput.placeholder = "value";
+      valInput.addEventListener("input", () => {
+        row.rawValue = valInput.value;
+        syncJsonPreview();
+      });
+
+      const removeBtn = el("button", "Remove", "btn small danger");
+      removeBtn.type = "button";
+      removeBtn.disabled = visualFlag.variants.length <= 1;
+      removeBtn.addEventListener("click", () => {
+        visualFlag.variants.splice(idx, 1);
+        renderVisualBuilder();
+      });
+
+      div.append(keyInput, valInput, removeBtn);
+      return div;
+    });
+    variantsBox.replaceChildren(...rows);
+  }
+
+  syncVariantSelectors();
+  renderVisualRules();
+  syncJsonPreview();
+}
+
+function renderVisualRules(): void {
+  const rulesBox = document.getElementById("rules-builder");
+  if (!rulesBox) return;
+
+  const availableSegments = Object.keys(currentEnv?.document.segments ?? {});
+  const variantKeys = visualFlag.variants.map((v) => v.key.trim()).filter((k) => k.length > 0);
+
+  const cards = visualFlag.rules.map((rule, ruleIdx) => {
+    const card = el("div", undefined, "rule-card");
+
+    const topRow = el("div", undefined, "builder-header");
+    const modeSelect = document.createElement("select");
+    const optVar = document.createElement("option");
+    optVar.value = "variant";
+    optVar.textContent = "Fixed Variant";
+    const optRoll = document.createElement("option");
+    optRoll.value = "rollout";
+    optRoll.textContent = "Percentage Rollout";
+    modeSelect.append(optVar, optRoll);
+    modeSelect.value = rule.mode;
+    modeSelect.addEventListener("change", () => {
+      rule.mode = modeSelect.value as "variant" | "rollout";
+      if (rule.mode === "rollout" && rule.allocations.length === 0) {
+        rule.allocations = variantKeys.map((vk, idx) => ({
+          variant: vk,
+          percent: idx === 0 ? 50 : 0,
+        }));
+      }
+      renderVisualRules();
+      syncJsonPreview();
+    });
+
+    const delRuleBtn = el("button", "Delete Rule", "btn small danger");
+    delRuleBtn.type = "button";
+    delRuleBtn.addEventListener("click", () => {
+      visualFlag.rules.splice(ruleIdx, 1);
+      renderVisualRules();
+      syncJsonPreview();
+    });
+
+    topRow.append(el("span", `Rule #${ruleIdx + 1}`), modeSelect, delRuleBtn);
+    card.append(topRow);
+
+    if (availableSegments.length > 0) {
+      const segWrap = el("div", undefined, "segment-chips");
+      segWrap.append(el("span", "Segments:"));
+      for (const segName of availableSegments) {
+        const label = document.createElement("label");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = rule.segments.includes(segName);
+        cb.addEventListener("change", () => {
+          if (cb.checked) {
+            if (!rule.segments.includes(segName)) rule.segments.push(segName);
+          } else {
+            rule.segments = rule.segments.filter((s) => s !== segName);
+          }
+          syncJsonPreview();
+        });
+        label.append(cb, document.createTextNode(` ${segName}`));
+        segWrap.append(label);
+      }
+      card.append(segWrap);
+    }
+
+    const condHeader = el("div", undefined, "builder-header");
+    condHeader.append(el("span", "Conditions"));
+    const addCondBtn = el("button", "Add Condition", "btn small");
+    addCondBtn.type = "button";
+    addCondBtn.addEventListener("click", () => {
+      rule.conditions.push({ attribute: "plan", operator: "eq", rawValue: "pro" });
+      renderVisualRules();
+      syncJsonPreview();
+    });
+    condHeader.append(addCondBtn);
+    card.append(condHeader);
+
+    for (let condIdx = 0; condIdx < rule.conditions.length; condIdx += 1) {
+      const cond = rule.conditions[condIdx];
+      const cRow = el("div", undefined, "cond-row");
+      const attrInput = document.createElement("input");
+      attrInput.type = "text";
+      attrInput.value = cond.attribute;
+      attrInput.placeholder = "attribute (e.g. user.plan)";
+      attrInput.addEventListener("input", () => {
+        cond.attribute = attrInput.value;
+        syncJsonPreview();
+      });
+
+      const opSel = document.createElement("select");
+      for (const op of ALL_OPERATORS) {
+        const opt = document.createElement("option");
+        opt.value = op;
+        opt.textContent = op;
+        opSel.append(opt);
+      }
+      opSel.value = cond.operator;
+      opSel.addEventListener("change", () => {
+        cond.operator = opSel.value;
+        syncJsonPreview();
+      });
+
+      const valInput = document.createElement("input");
+      valInput.type = "text";
+      valInput.value = cond.rawValue;
+      valInput.placeholder = "value";
+      valInput.addEventListener("input", () => {
+        cond.rawValue = valInput.value;
+        syncJsonPreview();
+      });
+
+      const remCondBtn = el("button", "x", "btn small danger");
+      remCondBtn.type = "button";
+      remCondBtn.addEventListener("click", () => {
+        rule.conditions.splice(condIdx, 1);
+        renderVisualRules();
+        syncJsonPreview();
+      });
+
+      cRow.append(attrInput, opSel, valInput, remCondBtn);
+      card.append(cRow);
+    }
+
+    if (rule.mode === "variant") {
+      const varRow = el("div", undefined, "builder-row");
+      const targetSel = document.createElement("select");
+      for (const vk of variantKeys) {
+        const opt = document.createElement("option");
+        opt.value = vk;
+        opt.textContent = vk;
+        targetSel.append(opt);
+      }
+      if (!variantKeys.includes(rule.variant) && variantKeys.length > 0) {
+        rule.variant = variantKeys[0];
+      }
+      targetSel.value = rule.variant;
+      targetSel.addEventListener("change", () => {
+        rule.variant = targetSel.value;
+        syncJsonPreview();
+      });
+      varRow.append(el("span", "Serve Variant"), targetSel);
+      card.append(varRow);
+    } else {
+      const totalPct = Math.round(
+        rule.allocations.reduce((sum, a) => sum + a.percent, 0) * 10
+      ) / 10;
+      const rolloutInfo = el(
+        "div",
+        `Allocations (total: ${totalPct}% / 100% max)`
+      );
+      card.append(rolloutInfo);
+
+      for (const alloc of rule.allocations) {
+        const rRow = el("div", undefined, "rollout-row");
+        const slider = document.createElement("input");
+        slider.type = "range";
+        slider.min = "0";
+        slider.max = "100";
+        slider.step = "1";
+        slider.value = String(alloc.percent);
+
+        const pctLabel = el("span", `${alloc.percent}%`);
+        slider.addEventListener("input", () => {
+          alloc.percent = Number(slider.value);
+          pctLabel.textContent = `${alloc.percent}%`;
+          const nextTotal = Math.round(
+            rule.allocations.reduce((sum, a) => sum + a.percent, 0) * 10
+          ) / 10;
+          rolloutInfo.textContent = `Allocations (total: ${nextTotal}% / 100% max)`;
+          syncJsonPreview();
+        });
+
+        rRow.append(el("span", alloc.variant), slider, pctLabel);
+        card.append(rRow);
+      }
+    }
+
+    return card;
+  });
+
+  rulesBox.replaceChildren(...cards);
+}
+
 function openFlagDialog(key?: string, existing?: UiFlagDefinition): void {
   editingFlagKey = key ?? null;
   const dialog = document.getElementById("flag-dialog") as HTMLDialogElement;
   const keyInput = document.getElementById("flag-key-input") as HTMLInputElement;
   const typeInput = document.getElementById("flag-type-input") as HTMLSelectElement;
   const stateInput = document.getElementById("flag-state-input") as HTMLSelectElement;
-  const variantsInput = document.getElementById("flag-variants-input") as HTMLTextAreaElement;
-  const defaultInput = document.getElementById("flag-default-input") as HTMLInputElement;
-  const disabledInput = document.getElementById("flag-disabled-input") as HTMLInputElement;
-  const rulesInput = document.getElementById("flag-rules-input") as HTMLTextAreaElement;
 
+  visualFlag = deserializeVisualFlag(existing);
   keyInput.value = key ?? "";
   keyInput.readOnly = Boolean(key);
-  typeInput.value = existing?.type ?? "boolean";
-  stateInput.value = existing?.state ?? "ENABLED";
-  variantsInput.value = JSON.stringify(
-    existing?.variants ?? { on: true, off: false },
-    null,
-    2
-  );
-  defaultInput.value = existing?.defaultVariant ?? "off";
-  disabledInput.value = existing?.disabledVariant ?? "";
-  rulesInput.value = JSON.stringify(existing?.rules ?? [], null, 2);
+  typeInput.value = visualFlag.type;
+  stateInput.value = visualFlag.state;
 
+  renderVisualBuilder();
   dialog.showModal();
 }
 
@@ -277,6 +550,15 @@ async function selectEnvironment(envId: string): Promise<void> {
 
 async function refreshAll(): Promise<void> {
   try {
+    try {
+      const who = await api.whoami();
+      const roleBadge = document.getElementById("role-badge");
+      if (roleBadge) roleBadge.textContent = `role: ${who.role}`;
+    } catch {
+      const roleBadge = document.getElementById("role-badge");
+      if (roleBadge) roleBadge.textContent = "role: unauthorized";
+    }
+
     const projects = await api.listProjects();
     const projectSelect = document.getElementById("project-select") as HTMLSelectElement;
     const prevProjectId = projectSelect.value;
@@ -363,6 +645,48 @@ function wireEvents(): void {
   document.getElementById("new-flag-btn")?.addEventListener("click", () => openFlagDialog());
   document.getElementById("new-segment-btn")?.addEventListener("click", () => openSegmentDialog());
 
+  document.getElementById("flag-type-input")?.addEventListener("change", (e) => {
+    visualFlag.type = (e.target as HTMLSelectElement).value as UiFlagDefinition["type"];
+    syncJsonPreview();
+  });
+  document.getElementById("flag-state-input")?.addEventListener("change", (e) => {
+    visualFlag.state = (e.target as HTMLSelectElement).value as UiFlagDefinition["state"];
+    syncJsonPreview();
+  });
+  document.getElementById("flag-default-input")?.addEventListener("change", (e) => {
+    visualFlag.defaultVariant = (e.target as HTMLSelectElement).value;
+    syncJsonPreview();
+  });
+  document.getElementById("flag-disabled-input")?.addEventListener("change", (e) => {
+    visualFlag.disabledVariant = (e.target as HTMLSelectElement).value;
+    syncJsonPreview();
+  });
+  document.getElementById("add-variant-btn")?.addEventListener("click", () => {
+    visualFlag.variants.push({
+      key: `variant-${visualFlag.variants.length + 1}`,
+      rawValue: visualFlag.type === "boolean" ? "false" : visualFlag.type === "number" ? "0" : "value",
+    });
+    renderVisualBuilder();
+  });
+  document.getElementById("add-rule-btn")?.addEventListener("click", () => {
+    const firstVar = visualFlag.variants[0]?.key ?? "";
+    visualFlag.rules.push({
+      id: "",
+      segments: [],
+      conditions: [{ attribute: "plan", operator: "eq", rawValue: "pro" }],
+      mode: "variant",
+      variant: firstVar,
+      salt: "",
+      bucketBy: "",
+      allocations: visualFlag.variants.map((v, i) => ({
+        variant: v.key,
+        percent: i === 0 ? 50 : 0,
+      })),
+    });
+    renderVisualRules();
+    syncJsonPreview();
+  });
+
   const flagDialog = document.getElementById("flag-dialog") as HTMLDialogElement;
   flagDialog.addEventListener("close", () => {
     const action = flagDialog.returnValue;
@@ -371,27 +695,7 @@ function wireEvents(): void {
     void (async () => {
       try {
         const key = (document.getElementById("flag-key-input") as HTMLInputElement).value.trim();
-        const flag: UiFlagDefinition = {
-          type: (document.getElementById("flag-type-input") as HTMLSelectElement)
-            .value as UiFlagDefinition["type"],
-          state: (document.getElementById("flag-state-input") as HTMLSelectElement)
-            .value as UiFlagDefinition["state"],
-          variants: JSON.parse(
-            (document.getElementById("flag-variants-input") as HTMLTextAreaElement).value
-          ) as Record<string, unknown>,
-          defaultVariant: (
-            document.getElementById("flag-default-input") as HTMLInputElement
-          ).value.trim(),
-          rules: JSON.parse(
-            (document.getElementById("flag-rules-input") as HTMLTextAreaElement).value
-          ) as unknown[],
-        };
-        const disabledVar = (
-          document.getElementById("flag-disabled-input") as HTMLInputElement
-        ).value.trim();
-        if (disabledVar) {
-          flag.disabledVariant = disabledVar;
-        }
+        const flag = serializeVisualFlag(visualFlag);
         currentEnv = await api.upsertFlag(currentEnv.id, editingFlagKey ?? key, flag);
         renderEnvironment(currentEnv);
         await loadKeysAndAudit();

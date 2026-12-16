@@ -32,3 +32,13 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
 - [x] **F10: Cloud-Agnostic Deployment Kit, CI/CD & Release Workflows (`deploy/`, `.github/workflows/`)**
   - Added multi-stage `deploy/Dockerfile`, `deploy/docker-compose.yml` (SQLite default + optional PostgreSQL 16 profile), Helm chart (`deploy/helm/pallattu-flags/`), and Terraform starters for AWS ECS Fargate (`deploy/aws/`) and Google Cloud Run (`deploy/gcp/`).
   - Added GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) and tag release pipeline ([.github/workflows/release.yml](.github/workflows/release.yml)).
+- [x] **F11: Clean-Checkout Topological Build & CI Order**
+  - Ordered root `build` and `typecheck` scripts in `package.json` from core packages (`@pallattu/flags`, `@pallattu/flags-web`) outward to adapters, CLI, server, and UI, and updated `.github/workflows/ci.yml` and `release.yml` to build before typecheck/test and use `actions/setup-java@v5`.
+- [x] **F12: Server RBAC & Static Snapshot Publisher (`server/`)**
+  - Added multi-role RBAC (`viewer`, `editor`, `admin` via `ADMIN_TOKENS` and `/api/v1/admin/whoami`) and atomic CDN snapshot export (`SNAPSHOT_OUT_DIR/<envId>.json` + `.sha256`); verified in `server/test/server.test.ts` (4/4 suites passing).
+- [x] **F13: Visual Rule & Percentage Rollout Builder (`ui/`)**
+  - Added `ui/src/builder.ts` and upgraded `#flag-dialog` with interactive Variant rows, segment checkboxes, condition builders (all 19 operators), Fixed Variant / Percentage Rollout sliders, live JSON preview, and role badge; verified in `ui/test/ui.test.ts` (3/3 suites passing).
+- [x] **F14: Runnable Example Applications (`examples/`)**
+  - Added runnable starter examples for Spring Boot (`examples/spring-boot-app`), Node.js (`examples/node-api`), React (`examples/react-app`), and Angular (`examples/angular-app`).
+- [x] **F15: Interactive Documentation + Live Playground Site & GitHub Pages (`index.html`, `site/`, `docs/recipes.md`)**
+  - Built Vite-bundled docs and live playground running `@pallattu/flags` and `@pallattu/flags-codegen` directly in the browser (Flag/Rollout Controls, OFREP vs. Server Sync Wire Inspector, MurmurHash3 10K Split Simulator, Live TypeScript/Java Codegen, and SDK Guides), plus `docs/recipes.md` and `.github/workflows/pages.yml`.

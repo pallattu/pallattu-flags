@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createServerApp, SqliteStorage, type ServerApp } from "../../server/dist/index.js";
 import { AdminApiClient } from "../src/api.js";
+import { deserializeVisualFlag, serializeVisualFlag } from "../src/builder.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const uiPublicDir = resolve(here, "../public");
@@ -21,6 +22,9 @@ describe("Admin Web Console (ui/)", () => {
     const html = readFileSync(resolve(uiPublicDir, "index.html"), "utf8");
     const css = readFileSync(resolve(uiPublicDir, "styles.css"), "utf8");
     expect(html).toContain('<meta name="color-scheme" content="light dark">');
+    expect(html).toContain('id="variants-builder"');
+    expect(html).toContain('id="rules-builder"');
+    expect(html).toContain('id="role-badge"');
     expect(html).toContain("<dialog ");
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toContain("aria-modal");
@@ -28,6 +32,47 @@ describe("Admin Web Console (ui/)", () => {
     expect(css).toContain("overscroll-behavior: contain;");
     expect(existsSync(resolve(uiPublicDir, "js/app.js"))).toBe(true);
     expect(existsSync(resolve(uiPublicDir, "js/api.js"))).toBe(true);
+    expect(existsSync(resolve(uiPublicDir, "js/builder.js"))).toBe(true);
+  });
+
+  it("roundtrips visual flag state with targeting rules and percentage rollouts", () => {
+    const visual = deserializeVisualFlag({
+      type: "string",
+      state: "ENABLED",
+      variants: { control: "v1", treatment: "v2" },
+      defaultVariant: "control",
+      rules: [
+        {
+          segments: ["beta"],
+          conditions: [{ attribute: "tier", operator: "in", value: ["pro", "enterprise"] }],
+          rollout: {
+            allocations: [
+              { variant: "control", weight: 25000 },
+              { variant: "treatment", weight: 75000 },
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(visual.rules[0]?.mode).toBe("rollout");
+    expect(visual.rules[0]?.allocations[0]?.percent).toBe(25);
+    expect(visual.rules[0]?.allocations[1]?.percent).toBe(75);
+
+    const serialized = serializeVisualFlag(visual);
+    expect(serialized.variants).toEqual({ control: "v1", treatment: "v2" });
+    expect(serialized.rules).toEqual([
+      {
+        segments: ["beta"],
+        conditions: [{ attribute: "tier", operator: "in", value: ["pro", "enterprise"] }],
+        rollout: {
+          allocations: [
+            { variant: "control", weight: 25000 },
+            { variant: "treatment", weight: 75000 },
+          ],
+        },
+      },
+    ]);
   });
 
   it("serves UI assets from server and drives AdminApiClient workflows", async () => {

@@ -2,6 +2,8 @@
 
 A self-hosted, cloud-agnostic feature toggling platform built on the OpenFeature specification (including OFREP) with zero-runtime-dependency core SDKs.
 
+[Live Docs & Interactive Playground](https://pallattu.github.io/pallattu-flags/) | [Integration Recipes](docs/recipes.md) | [Roadmap](BACKLOG.md) | [Spec v1](spec/v1/protocol.md)
+
 Designed for teams that want to run feature flag infrastructure inside their own cloud accounts (AWS, GCP, Azure, or on-prem) without third-party SaaS lock-in, heavy runtime dependency trees, or user attribute data leaving their network.
 
 ## Core Design Goals
@@ -20,7 +22,11 @@ Designed for teams that want to run feature flag infrastructure inside their own
 docker compose -f deploy/docker-compose.yml up --build
 ```
 
-Open `http://localhost:8080` for the Admin Web Console, or use `--profile postgres` to run with PostgreSQL 16.
+Open `http://localhost:8080` for the Admin Web Console (visual rule builder, percentage rollout sliders, live evaluator, API keys, and audit logs), or use `--profile postgres` to run with PostgreSQL 16.
+
+Environment options for production:
+- `ADMIN_TOKEN` (single admin token) or `ADMIN_TOKENS='{"tok_v":"viewer","tok_e":"editor","tok_a":"admin"}'` for RBAC
+- `SNAPSHOT_OUT_DIR=/var/www/snapshots` to atomically emit static `<envId>.json` + `.sha256` bundles for CDN distribution
 
 ### 2. Node.js / Edge (`@pallattu/flags` or `@pallattu/flags-openfeature-server`)
 
@@ -66,21 +72,40 @@ npx pallattu-flags generate --lang java --input flags.json --out TypedFlags.java
 npx pallattu-flags diff dev.json prod.json
 ```
 
+## Example Projects (`examples/`)
+
+| Example | Stack | Location |
+| --- | --- | --- |
+| Spring Boot Web + Actuator + `@FeatureGate` | Java 17+, Spring Boot 3.4 | [examples/spring-boot-app](examples/spring-boot-app) |
+| Node.js HTTP API + OpenFeature Server | Node 22+, `@pallattu/flags-openfeature-server` | [examples/node-api](examples/node-api) |
+| React SPA + OFREP SSE | React 19, `@pallattu/flags-react` | [examples/react-app](examples/react-app) |
+| Angular Standalone + Signals + Route Guard | Angular 19+, `@pallattu/flags-angular` | [examples/angular-app](examples/angular-app) |
+
+## Docs & Playground Development
+
+```sh
+npm run dev         # Start local Vite docs + interactive playground
+npm run build:demo  # Build static site to dist-demo/
+```
+
 ## Repository Layout
 
 - `spec/` - Flag Schema v1 (`spec/v1/flags-document.schema.json`), MurmurHash3 bucketing spec, API protocol docs, and golden conformance suite.
-- `server/` - Self-hosted control plane, ruleset sync API (`/api/v1/sync/*`), OFREP (`/ofrep/v1/*`), SQLite + PostgreSQL storage, and Prometheus `/metrics`.
-- `ui/` - Zero-dependency accessible Admin Web Console.
+- `server/` - Self-hosted control plane, ruleset sync API (`/api/v1/sync/*`), OFREP (`/ofrep/v1/*`), SQLite + PostgreSQL storage, RBAC, static snapshot export, and Prometheus `/metrics`.
+- `ui/` - Zero-dependency accessible Admin Web Console with visual rule and percentage rollout builder.
+- `site/` & `index.html` - Interactive docs and live playground site deployed to GitHub Pages.
+- `docs/` - Integration recipes (`docs/recipes.md`).
+- `examples/` - Minimal starter projects for Spring Boot, Node.js, React, and Angular.
 - `packages/` - TypeScript/JavaScript packages (`@pallattu/flags`, `@pallattu/flags-web`, `@pallattu/flags-openfeature-server`, `@pallattu/flags-openfeature-web`, `@pallattu/flags-react`, `@pallattu/flags-angular`, `@pallattu/flags-cli`).
 - `java/` - Java 17+ Maven modules under `dev.pallattu` (`pallattu-flags-core`, `pallattu-flags-openfeature`, `pallattu-flags-spring-boot-starter`).
 - `deploy/` - Multi-stage `Dockerfile`, `docker-compose.yml`, Helm chart (`deploy/helm/pallattu-flags`), AWS ECS Fargate (`deploy/aws`), and GCP Cloud Run (`deploy/gcp`).
 
-See [BACKLOG.md](BACKLOG.md) for the full milestone summary (`F1` through `F10`).
+See [BACKLOG.md](BACKLOG.md) for the full milestone summary (`F1` through `F15`).
 
 ## Verification
 
 ```sh
-npm run typecheck && npm run build && npm test
+npm run build && npm run typecheck && npm test && npm run build:demo
 cd java && ./mvnw -B verify
 ```
 

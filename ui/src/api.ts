@@ -107,6 +107,10 @@ export class AdminApiClient {
     return data as T;
   }
 
+  async whoami(): Promise<{ role: string }> {
+    return this.request<{ role: string }>("/api/v1/admin/whoami");
+  }
+
   async listProjects(): Promise<UiProject[]> {
     const res = await this.request<{ projects: UiProject[] }>("/api/v1/admin/projects");
     return res.projects;

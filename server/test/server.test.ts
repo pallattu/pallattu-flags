@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PallattuFlagsClient } from "@pallattu/flags";
 import { PallattuWebClient } from "@pallattu/flags-web";
 import { afterEach, describe, expect, it } from "vitest";
@@ -5,6 +8,7 @@ import { createServerApp, SqliteStorage, type ServerApp } from "../src/index.js"
 
 describe("Pallattu Flags self-hosted server", () => {
   const running: ServerApp[] = [];
+  const tempDirs: string[] = [];
 
   afterEach(async () => {
     while (running.length > 0) {
@@ -12,6 +16,9 @@ describe("Pallattu Flags self-hosted server", () => {
       if (app) {
         await app.close();
       }
+    }
+    while (tempDirs.length > 0) {
+      rmSync(tempDirs.pop()!, { recursive: true, force: true });
     }
   });
 
@@ -261,5 +268,103 @@ describe("Pallattu Flags self-hosted server", () => {
     await changed;
     expect(webClient.getStringValue("secret-beta", "err")).toBe("updated-vip");
     webClient.close();
+  });
+
+  it("enforces viewer/editor/admin RBAC roles and publishes static CDN snapshots", async () => {
+    const snapDir = mkdtempSync(join(tmpdir(), "pallattu-flags-snaps-"));
+    tempDirs.push(snapDir);
+
+    const storage = new SqliteStorage(":memory:");
+    await storage.init();
+    const bootstrap = await storage.ensureBootstrap();
+    const devEnv = bootstrap.environments[0];
+    const app = createServerApp(storage, {
+      adminTokens: {
+        tok_viewer: "viewer",
+        tok_editor: "editor",
+        tok_admin: "admin",
+      },
+      snapshotOutDir: snapDir,
+      keepaliveIntervalMs: 0,
+    });
+    running.push(app);
+    const { url } = await app.listen(0, "127.0.0.1");
+
+    const whoamiViewer = await fetch(`${url}/api/v1/admin/whoami`, {
+      headers: { Authorization: "Bearer tok_viewer" },
+    });
+    expect(whoamiViewer.status).toBe(200);
+    expect(await whoamiViewer.json()).toEqual({ role: "viewer" });
+
+    // Viewer cannot mutate flags (403)
+    const viewerEdit = await fetch(
+      `${url}/api/v1/admin/environments/${devEnv.id}/flags/test-flag`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer tok_viewer",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          type: "boolean",
+          state: "ENABLED",
+          variants: { on: true, off: false },
+          defaultVariant: "on",
+        }),
+      }
+    );
+    expect(viewerEdit.status).toBe(403);
+
+    // Editor can mutate flags (200) but cannot create API keys (403)
+    const editorEdit = await fetch(
+      `${url}/api/v1/admin/environments/${devEnv.id}/flags/test-flag`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer tok_editor",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          type: "boolean",
+          state: "ENABLED",
+          variants: { on: true, off: false },
+          defaultVariant: "on",
+        }),
+      }
+    );
+    expect(editorEdit.status).toBe(200);
+
+    const editorCreateKey = await fetch(
+      `${url}/api/v1/admin/environments/${devEnv.id}/keys`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer tok_editor",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: "forbidden", type: "client" }),
+      }
+    );
+    expect(editorCreateKey.status).toBe(403);
+
+    // Admin can create API keys (201)
+    const adminCreateKey = await fetch(
+      `${url}/api/v1/admin/environments/${devEnv.id}/keys`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer tok_admin",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: "allowed", type: "client" }),
+      }
+    );
+    expect(adminCreateKey.status).toBe(201);
+
+    // Static snapshot and sha256 digest written atomically
+    const snapJson = readFileSync(join(snapDir, `${devEnv.id}.json`), "utf8");
+    const snapSha = readFileSync(join(snapDir, `${devEnv.id}.sha256`), "utf8");
+    expect(JSON.parse(snapJson).flags["test-flag"].defaultVariant).toBe("on");
+    expect(snapSha).toMatch(/^[a-f0-9]{64}\s+/);
   });
 });

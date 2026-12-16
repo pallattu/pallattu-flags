@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content =
+        localStorage.getItem("color-scheme") ?? "light dark";
+    } catch {}
+  </script>
+  <title>Pallattu Flags | Self-Hosted OpenFeature &amp; Zero-Dependency Feature Flags</title>
+  <link rel="stylesheet" href="/site/styles.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="site-nav-inner">
+      <div class="nav-brand">
+        <span class="brand-mark" aria-hidden="true">PF</span>
+        <div>
+          <strong class="brand-title">Pallattu Flags</strong>
+          <div class="brand-pills">
+            <span class="pill">v0.1.0</span>
+            <span class="pill">OpenFeature + OFREP</span>
+            <span class="pill">Zero-Dep Cores</span>
+            <span class="pill">MIT</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="tablist" role="tablist" aria-label="Site Sections">
+        <button type="button" role="tab" id="tab-playground" aria-selected="true" class="tab-trigger">Live Playground</button>
+        <button type="button" role="tab" id="tab-bucketing" aria-selected="false" class="tab-trigger">MurmurHash3 Simulator</button>
+        <button type="button" role="tab" id="tab-codegen" aria-selected="false" class="tab-trigger">Type-Safe Codegen</button>
+        <button type="button" role="tab" id="tab-docs" aria-selected="false" class="tab-trigger">SDKs &amp; Self-Hosting</button>
+      </div>
+
+      <div class="nav-actions">
+        <a class="btn" href="https://github.com/pallattu/pallattu-flags" target="_blank" rel="noopener">GitHub</a>
+        <button type="button" id="theme-toggle" class="btn" aria-label="Toggle color theme">Theme</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <h1>Self-hosted OpenFeature infrastructure with zero-dependency SDKs.</h1>
+      <p>
+        Run the control plane in your own AWS, GCP, or Kubernetes cluster. Sync rulesets to
+        Spring Boot and Node.js services for sub-millisecond local evaluation, while React and
+        Angular clients evaluate safely through OFREP without exposing targeting rules.
+      </p>
+    </section>
+
+    <section role="tabpanel" aria-labelledby="tab-playground" id="panel-playground" tabindex="0">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2>Interactive Flag &amp; Rollout Controls</h2>
+            <button type="button" id="reset-demo-btn" class="btn small">Reset Demo</button>
+          </div>
+          <div id="flag-controls-list" class="controls-stack"></div>
+
+          <hr class="divider">
+
+          <div class="card-header">
+            <h3>Evaluation Context</h3>
+            <div class="preset-row" id="context-presets"></div>
+          </div>
+          <textarea id="playground-context" rows="6" aria-label="Playground evaluation context JSON"></textarea>
+          <p id="playground-context-error" class="error-text" role="alert"></p>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 id="eval-results-caption">Live Evaluation Results</h2>
+            <span class="badge" id="eval-revision">rev: -</span>
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="eval-results-caption" class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>Flag</th>
+                  <th>Value</th>
+                  <th>Variant</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody id="playground-results-tbody"></tbody>
+            </table>
+          </div>
+
+          <hr class="divider">
+
+          <div class="card-header">
+            <h3>Client Security Boundary</h3>
+            <div class="inline-switch">
+              <button type="button" id="view-ofrep-btn" class="btn small primary">OFREP Browser Payload</button>
+              <button type="button" id="view-sync-btn" class="btn small">Server Sync Ruleset</button>
+            </div>
+          </div>
+          <p class="muted-note" id="payload-boundary-note"></p>
+          <pre id="playground-wire-json" class="code-box"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section role="tabpanel" aria-labelledby="tab-bucketing" id="panel-bucketing" hidden>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Deterministic MurmurHash3 x86 32-bit Simulator</h2>
+          <p class="muted-note">
+            Identical implementation in <code>@pallattu/flags</code> and Java <code>pallattu-flags-core</code>
+            (seed <code>0</code>, UTF-8 bytes of <code>salt:key</code>, unsigned modulo <code>100000</code>).
+          </p>
+          <div class="form-grid">
+            <label class="stack">
+              <span>Salt (defaults to flagKey)</span>
+              <input id="hash-salt-input" type="text" value="new-checkout">
+            </label>
+            <label class="stack">
+              <span>Bucketing Key (e.g. targetingKey)</span>
+              <input id="hash-key-input" type="text" value="user-1">
+            </label>
+            <label class="stack">
+              <span>Rollout Percentage (<span id="hash-pct-label">50%</span>)</span>
+              <input id="hash-pct-slider" type="range" min="0" max="100" value="50">
+            </label>
+          </div>
+          <div id="hash-output" class="metric-grid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>10,000-User Split Verification</h2>
+            <button type="button" id="run-montecarlo-btn" class="btn small primary">Run 10K Sample</button>
+          </div>
+          <p class="muted-note">
+            Verifies bucket uniformity across 10,000 synthetic users at the configured rollout percentage.
+          </p>
+          <div id="montecarlo-output" class="split-bars"></div>
+        </div>
+      </div>
+    </section>
+
+    <section role="tabpanel" aria-labelledby="tab-codegen" id="panel-codegen" hidden>
+      <div class="card">
+        <div class="card-header">
+          <h2>Live Type-Safe Code Generation</h2>
+          <div class="inline-switch">
+            <button type="button" id="codegen-ts-btn" class="btn small primary">TypeScript</button>
+            <button type="button" id="codegen-java-btn" class="btn small">Java 17</button>
+            <button type="button" id="codegen-copy-btn" class="btn small">Copy Code</button>
+          </div>
+        </div>
+        <p class="muted-note">
+          Generated directly from the active playground <code>FlagsDocument</code> using <code>@pallattu/flags-cli</code> codegen.
+        </p>
+        <pre id="codegen-output" class="code-box tall"></pre>
+      </div>
+    </section>
+
+    <section role="tabpanel" aria-labelledby="tab-docs" id="panel-docs" hidden>
+      <div class="docs-layout">
+        <aside class="card docs-sidebar" aria-label="Documentation Guides">
+          <h2>Guides</h2>
+          <div id="docs-nav-list" class="docs-nav"></div>
+        </aside>
+        <article class="card docs-article">
+          <div class="card-header">
+            <div>
+              <h2 id="doc-title">Guide</h2>
+              <p id="doc-summary" class="muted-note"></p>
+            </div>
+            <button type="button" id="doc-copy-btn" class="btn small">Copy Snippet</button>
+          </div>
+          <div id="doc-highlights" class="pill-row"></div>
+          <pre id="doc-code" class="code-box tall"></pre>
+          <div id="doc-notes" class="notes-list"></div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/site/main.ts"></script>
+</body>
+</html>

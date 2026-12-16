@@ -2,6 +2,8 @@ import type { FlagsDocument } from "@pallattu/flags";
 
 export type ApiKeyType = "server" | "client";
 
+export type AdminRole = "viewer" | "editor" | "admin";
+
 export interface Project {
   id: string;
   name: string;
@@ -47,6 +49,8 @@ export interface ServerConfig {
   host?: string;
   port?: number;
   adminToken?: string;
+  adminTokens?: Record<string, AdminRole>;
+  snapshotOutDir?: string;
   uiDir?: string;
   corsOrigin?: string;
   keepaliveIntervalMs?: number;
