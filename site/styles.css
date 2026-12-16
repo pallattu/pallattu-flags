@@ -92,25 +92,25 @@ body {
 .site-nav-inner {
   max-width: 1320px;
   margin: 0 auto;
-  padding: 0.75rem 1.25rem;
+  padding: 0.65rem 1.25rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.9rem;
+  gap: 0.75rem;
 }
 
 .nav-brand {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.65rem;
 }
 
 .brand-mark {
   display: inline-grid;
   place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.1rem;
+  height: 2.1rem;
   border-radius: 0.5rem;
   background: var(--accent);
   color: var(--accent-text);
@@ -119,10 +119,17 @@ body {
 
 .brand-title {
   display: block;
-  font-size: 1.05rem;
+  font-size: 1rem;
+  line-height: 1.2;
 }
 
-.brand-pills,
+.brand-subtitle {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--muted);
+  line-height: 1.2;
+}
+
 .pill-row {
   display: flex;
   flex-wrap: wrap;
@@ -141,23 +148,28 @@ body {
 
 .tablist {
   display: flex;
+  flex-wrap: nowrap;
   overflow-x: auto;
+  scrollbar-width: thin;
   gap: 0.25rem;
 }
 
 .tab-trigger {
   position: relative;
   flex: none;
+  white-space: nowrap;
   padding: 0.45rem 0.85rem;
   border: 0;
   background: transparent;
   color: var(--muted);
   font: inherit;
+  font-size: 0.94rem;
   cursor: pointer;
 }
 
 .tab-trigger[aria-selected="true"] {
   color: var(--accent);
+  font-weight: 600;
 }
 
 .tab-trigger[aria-selected="true"]::after {
@@ -165,6 +177,13 @@ body {
   position: absolute;
   inset: auto 0 0;
   border-block-end: 3px solid var(--accent);
+}
+
+.tab-trigger:focus-visible,
+.btn:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .nav-actions {
@@ -446,4 +465,289 @@ tbody th {
   gap: 0.4rem;
   font-size: 0.9rem;
   color: var(--muted);
+}
+
+/* Overview landing experience */
+.overview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.35rem;
+}
+
+.overview-hero {
+  padding: 1.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.overview-hero h1 {
+  margin: 0;
+  font-size: clamp(1.65rem, 3vw, 2.5rem);
+  line-height: 1.15;
+  max-width: 24ch;
+}
+
+.hero-lead {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 1.04rem;
+  color: var(--muted);
+}
+
+.cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}
+
+.section-heading {
+  margin-bottom: 0.75rem;
+}
+
+.section-heading h2 {
+  margin: 0 0 0.2rem;
+  font-size: 1.35rem;
+}
+
+.story-grid,
+.arch-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.story-card h3,
+.arch-step h3,
+.reasons-grid h3 {
+  margin: 0 0 0.45rem;
+  font-size: 1.05rem;
+}
+
+.story-card p,
+.arch-step p,
+.reasons-grid p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+
+.mini-demo-grid,
+.quickstart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.mini-control-pane h3,
+.mini-preview-pane h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.mini-visitor-box {
+  margin-top: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.mini-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+  margin-top: 0.25rem;
+}
+
+.app-preview-box {
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  padding: 1rem;
+  background: var(--subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.app-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.app-preview-status {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+}
+
+.app-preview-status.is-on {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+  border: 1px solid color-mix(in srgb, var(--success) 40%, transparent);
+}
+
+.app-preview-status.is-off {
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.mini-code-title {
+  margin: 0.9rem 0 0.25rem;
+  font-size: 0.92rem;
+}
+
+.arch-svg-wrap {
+  margin: 0.5rem 0 1rem;
+  padding: 0.75rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--border);
+  background: var(--subtle);
+  overflow-x: auto;
+}
+
+.arch-svg {
+  display: block;
+  width: 100%;
+  min-width: 620px;
+  height: auto;
+}
+
+.svg-box {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.svg-box-accent {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.svg-title {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.svg-sub {
+  fill: var(--muted);
+  font-size: 12px;
+}
+
+.svg-line {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.svg-arrow {
+  fill: var(--accent);
+}
+
+.svg-edge {
+  fill: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.reasons-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 1rem;
+}
+
+/* Native accessible details/summary glossary accordion */
+.accordion-section h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.25rem;
+}
+
+.accordion {
+  display: flex;
+  flex-direction: column;
+  margin-top: 0.5rem;
+}
+
+.accordion details {
+  border-bottom: 1px solid var(--border);
+}
+
+.accordion details:last-child {
+  border-bottom: 0;
+}
+
+.accordion summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.85rem 0.25rem;
+  font-weight: 600;
+}
+
+.accordion summary::-webkit-details-marker {
+  display: none;
+}
+
+.accordion summary::before {
+  content: "";
+  flex: none;
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  border-inline-end: 2px solid var(--muted);
+  border-block-end: 2px solid var(--muted);
+  transform: rotate(-45deg);
+}
+
+.accordion details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.accordion-body {
+  padding: 0 0.25rem 0.9rem 1.4rem;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+
+.accordion-body p {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .accordion summary::before {
+    transition: transform 0.2s ease;
+  }
+
+  .accordion details {
+    interpolate-size: allow-keywords;
+  }
+
+  .accordion details::details-content {
+    opacity: 0;
+    block-size: 0;
+    overflow: hidden;
+    transition:
+      opacity 0.2s ease,
+      block-size 0.22s ease,
+      content-visibility 0.22s ease allow-discrete;
+  }
+
+  .accordion details[open]::details-content {
+    opacity: 1;
+    block-size: auto;
+  }
 }

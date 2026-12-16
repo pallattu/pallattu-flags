@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Turn app features on or off in 1 second without redeploying code. Free, open-source, self-hosted feature flags for Java, Node.js, React, and Angular.">
   <script>
     try {
       document.querySelector('meta[name="color-scheme"]').content =
         localStorage.getItem("color-scheme") ?? "light dark";
     } catch {}
   </script>
-  <title>Pallattu Flags | Self-Hosted OpenFeature &amp; Zero-Dependency Feature Flags</title>
+  <title>Pallattu Flags | Free, Self-Hosted Feature Flags</title>
   <link rel="stylesheet" href="/site/styles.css">
 </head>
 <body>
@@ -20,40 +21,284 @@
         <span class="brand-mark" aria-hidden="true">PF</span>
         <div>
           <strong class="brand-title">Pallattu Flags</strong>
-          <div class="brand-pills">
-            <span class="pill">v0.2.0</span>
-            <span class="pill">OpenFeature + OFREP</span>
-            <span class="pill">Zero-Dep Cores</span>
-            <span class="pill">MIT</span>
-          </div>
+          <span class="brand-subtitle">Open-Source Feature Flags (v0.2.0)</span>
         </div>
       </div>
 
       <div class="tablist" role="tablist" aria-label="Site Sections">
-        <button type="button" role="tab" id="tab-playground" aria-selected="true" class="tab-trigger">Live Playground</button>
-        <button type="button" role="tab" id="tab-bucketing" aria-selected="false" class="tab-trigger">MurmurHash3 Simulator</button>
-        <button type="button" role="tab" id="tab-codegen" aria-selected="false" class="tab-trigger">Type-Safe Codegen</button>
-        <button type="button" role="tab" id="tab-docs" aria-selected="false" class="tab-trigger">SDKs &amp; Self-Hosting</button>
+        <button type="button" role="tab" id="tab-overview" aria-selected="true" class="tab-trigger">Start Here</button>
+        <button type="button" role="tab" id="tab-playground" aria-selected="false" class="tab-trigger">Live Playground</button>
+        <button type="button" role="tab" id="tab-bucketing" aria-selected="false" class="tab-trigger">Rollout Simulator</button>
+        <button type="button" role="tab" id="tab-codegen" aria-selected="false" class="tab-trigger">Codegen</button>
+        <button type="button" role="tab" id="tab-docs" aria-selected="false" class="tab-trigger">SDK &amp; Docs</button>
       </div>
 
       <div class="nav-actions">
-        <a class="btn" href="https://github.com/pallattu/pallattu-flags" target="_blank" rel="noopener">GitHub</a>
-        <button type="button" id="theme-toggle" class="btn" aria-label="Toggle color theme">Theme</button>
+        <a class="btn small" href="https://github.com/pallattu/pallattu-flags" target="_blank" rel="noopener">GitHub</a>
+        <button type="button" id="theme-toggle" class="btn small" aria-label="Toggle color theme">Theme</button>
       </div>
     </div>
   </header>
 
   <main class="page">
-    <section class="hero">
-      <h1>Self-hosted OpenFeature infrastructure with zero-dependency SDKs.</h1>
-      <p>
-        Run the control plane in your own AWS, GCP, or Kubernetes cluster. Sync rulesets to
-        Spring Boot and Node.js services for sub-millisecond local evaluation, while React and
-        Angular clients evaluate safely through OFREP without exposing targeting rules.
-      </p>
+    <section role="tabpanel" aria-labelledby="tab-overview" id="panel-overview" tabindex="0">
+      <div class="overview-stack">
+        <section class="card overview-hero">
+          <div class="pill-row">
+            <span class="pill">Free &amp; Open Source (MIT)</span>
+            <span class="pill">Self-Hosted</span>
+            <span class="pill">Java, Node.js, React, Angular</span>
+          </div>
+          <h1>Turn app features on or off in 1 second, without redeploying code.</h1>
+          <p class="hero-lead">
+            A feature flag is a remote on/off switch for code inside your app. Pallattu Flags is free software you run on your own laptop, AWS, GCP, or Kubernetes so you can release safely, test with specific users, and turn off broken features immediately across Java (Spring Boot), Node.js, React, and Angular.
+          </p>
+          <div class="cta-row">
+            <button type="button" class="btn primary" data-goto-tab="tab-playground">Try the Live Playground</button>
+            <a class="btn" href="#overview-quickstart">Run Locally in 2 Minutes</a>
+            <button type="button" class="btn" data-goto-tab="tab-docs">Read SDK Guides</button>
+          </div>
+        </section>
+
+        <section aria-labelledby="what-is-flag-heading">
+          <div class="section-heading">
+            <h2 id="what-is-flag-heading">Wait, what is a feature flag?</h2>
+            <p class="muted-note">Think of it like a circuit breaker for every new feature you build.</p>
+          </div>
+          <div class="story-grid">
+            <article class="card story-card">
+              <h3>1. Instant Kill Switch</h3>
+              <p>
+                Imagine your new checkout button crashes in production at 2 AM. Instead of rushing a rollback deploy, you flip one switch in the dashboard and hide it in under a second.
+              </p>
+            </article>
+            <article class="card story-card">
+              <h3>2. Safe Gradual Rollouts</h3>
+              <p>
+                Launch a big redesign to 10% of visitors first. Watch your error graphs and server load, then slide it up to 50% and 100% once you are confident.
+              </p>
+            </article>
+            <article class="card story-card">
+              <h3>3. Target Specific Users</h3>
+              <p>
+                Turn on a beta page only for <code>@yourschool.edu</code> accounts, Pro subscribers, or mobile app version <code>2.4+</code>, without cluttering your code with custom <code>if</code> trees.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="mini-demo-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="mini-demo-heading">See It Work in 5 Seconds</h2>
+              <p class="muted-note">Flip the switch, change the rule, or switch visitors to see what your app renders.</p>
+            </div>
+            <button type="button" class="btn small" data-goto-tab="tab-playground">Open Full Playground (JSON rules, prerequisites &amp; wire payloads)</button>
+          </div>
+
+          <div class="mini-demo-grid">
+            <div class="mini-control-pane">
+              <h3>Your Flag Dashboard</h3>
+              <div class="flag-control-card">
+                <div class="flag-control-top">
+                  <div>
+                    <strong>new-checkout</strong>
+                    <div class="muted-note">Controls whether visitors see the fast checkout button.</div>
+                  </div>
+                  <button type="button" id="mini-flag-toggle" class="btn small primary">ON</button>
+                </div>
+                <label class="checkbox-row">
+                  <input type="checkbox" id="mini-beta-only-toggle">
+                  <span>Only turn on for Beta Club users (<code>@beta.edu</code>)</span>
+                </label>
+              </div>
+
+              <div class="mini-visitor-box">
+                <span class="mini-label">Pick a visitor using your app:</span>
+                <div class="preset-row" role="group" aria-label="Demo visitors">
+                  <button type="button" id="mini-user-student" class="btn small primary">Regular Student (alice@state.edu)</button>
+                  <button type="button" id="mini-user-beta" class="btn small">Beta Club (sam@beta.edu)</button>
+                  <button type="button" id="mini-user-pro" class="btn small">Pro Member (maya@club.org)</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="mini-preview-pane">
+              <div class="card-header">
+                <h3>Your Live App Preview</h3>
+                <span class="badge" id="mini-eval-reason">Reason: STATIC</span>
+              </div>
+              <div id="mini-app-preview" class="app-preview-box"></div>
+              <h4 class="mini-code-title">The 4 Lines of Code in Your App</h4>
+              <pre id="mini-code-snippet" class="code-box"></pre>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="architecture-heading">
+          <div class="section-heading">
+            <h2 id="architecture-heading">How All the Pieces Fit Together</h2>
+            <p class="muted-note">One server you control updates both your backend APIs and your browser apps safely.</p>
+          </div>
+
+          <div class="arch-svg-wrap">
+            <svg class="arch-svg" viewBox="0 0 900 230" role="img" aria-label="Architecture diagram showing Admin Dashboard updating the Self-Hosted Server, which streams rules to Backend apps and sends resolved answers to Browser apps">
+              <rect x="20" y="55" width="215" height="120" rx="12" class="svg-box"></rect>
+              <text x="127" y="92" text-anchor="middle" class="svg-title">1. Admin Dashboard</text>
+              <text x="127" y="116" text-anchor="middle" class="svg-sub">Flip switches, rollouts,</text>
+              <text x="127" y="135" text-anchor="middle" class="svg-sub">approvals &amp; audit logs</text>
+
+              <line x1="235" y1="115" x2="325" y2="115" class="svg-line"></line>
+              <polygon points="325,115 315,109 315,121" class="svg-arrow"></polygon>
+              <text x="280" y="103" text-anchor="middle" class="svg-edge">Saves rules</text>
+
+              <rect x="330" y="45" width="240" height="140" rx="12" class="svg-box svg-box-accent"></rect>
+              <text x="450" y="88" text-anchor="middle" class="svg-title">2. Self-Hosted Server</text>
+              <text x="450" y="113" text-anchor="middle" class="svg-sub">Docker / AWS / GCP / K8s</text>
+              <text x="450" y="133" text-anchor="middle" class="svg-sub">SQLite or PostgreSQL</text>
+              <text x="450" y="153" text-anchor="middle" class="svg-sub">Your data stays with you</text>
+
+              <line x1="570" y1="88" x2="655" y2="58" class="svg-line"></line>
+              <polygon points="655,58 643,56 647,67" class="svg-arrow"></polygon>
+              <text x="612" y="55" text-anchor="middle" class="svg-edge">Live SSE</text>
+
+              <rect x="660" y="15" width="220" height="90" rx="12" class="svg-box"></rect>
+              <text x="770" y="47" text-anchor="middle" class="svg-title">3A. Backend Apps</text>
+              <text x="770" y="68" text-anchor="middle" class="svg-sub">Spring Boot &amp; Node.js</text>
+              <text x="770" y="87" text-anchor="middle" class="svg-sub">Evaluates in memory (us)</text>
+
+              <line x1="570" y1="142" x2="655" y2="172" class="svg-line"></line>
+              <polygon points="655,172 647,163 643,174" class="svg-arrow"></polygon>
+              <text x="612" y="177" text-anchor="middle" class="svg-edge">OFREP</text>
+
+              <rect x="660" y="125" width="220" height="90" rx="12" class="svg-box"></rect>
+              <text x="770" y="157" text-anchor="middle" class="svg-title">3B. Browser Apps</text>
+              <text x="770" y="178" text-anchor="middle" class="svg-sub">React &amp; Angular</text>
+              <text x="770" y="197" text-anchor="middle" class="svg-sub">Final true/false only</text>
+            </svg>
+          </div>
+
+          <div class="arch-steps">
+            <div class="arch-step">
+              <h3>1. Admin Dashboard</h3>
+              <p>Your team flips switches, sets percentage rollouts, reviews pending changes, and inspects the audit history from a clean web UI.</p>
+            </div>
+            <div class="arch-step">
+              <h3>2. Self-Hosted Server</h3>
+              <p>Runs as a single container on your own machine or cloud with SQLite (for quick setups) or PostgreSQL (for production).</p>
+            </div>
+            <div class="arch-step">
+              <h3>3. Two Fast Paths to Your Apps</h3>
+              <p>
+                <strong>Backends (Spring Boot, Node.js)</strong> keep a local copy of all rules via live SSE updates and decide in microseconds.
+                <strong>Browsers (React, Angular)</strong> ask only for final <code>true</code>/<code>false</code> answers via OFREP so private targeting rules stay hidden from DevTools.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="why-pallattu-heading">
+          <div class="section-heading">
+            <h2 id="why-pallattu-heading">Why Use Pallattu Flags?</h2>
+          </div>
+          <div class="reasons-grid">
+            <article class="card">
+              <h3>Free &amp; Self-Hosted</h3>
+              <p>Run it on your laptop, Docker, AWS, GCP, or Kubernetes. There are no per-seat SaaS bills or user limits.</p>
+            </article>
+            <article class="card">
+              <h3>Zero-Dependency Core SDKs</h3>
+              <p>Our core TypeScript and Java evaluation libraries have zero third-party runtime dependencies, keeping your builds small and auditable.</p>
+            </article>
+            <article class="card">
+              <h3>Built on OpenFeature</h3>
+              <p>Uses the CNCF OpenFeature standard and OFREP protocol, so your application code is never locked into one vendor.</p>
+            </article>
+            <article class="card">
+              <h3>Production Safety Included</h3>
+              <p>Includes tamper-evident audit logs, approval workflows, scheduled launches, instant rollback, and signed webhook alerts.</p>
+            </article>
+          </div>
+        </section>
+
+        <section id="overview-quickstart" class="card" aria-labelledby="quickstart-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="quickstart-heading">Try It on Your Laptop in 2 Minutes</h2>
+              <p class="muted-note">Start the flag server locally with Docker, then check a flag from your app.</p>
+            </div>
+            <button type="button" class="btn small primary" data-goto-tab="tab-docs">Open Full Setup Guides</button>
+          </div>
+
+          <div class="quickstart-grid">
+            <div>
+              <div class="card-header">
+                <h3>1. Start the server with Docker</h3>
+                <button type="button" id="overview-copy-docker-btn" class="btn small">Copy Command</button>
+              </div>
+              <pre id="overview-docker-code" class="code-box">docker run --rm -p 8080:8080 ghcr.io/pallattu/pallattu-flags:0.2.0
+# Open http://localhost:8080 for the Admin Console</pre>
+            </div>
+
+            <div>
+              <div class="card-header">
+                <h3>2. Check a flag in your app</h3>
+                <div class="inline-switch">
+                  <button type="button" id="overview-lang-js" class="btn small primary">Node / TypeScript</button>
+                  <button type="button" id="overview-lang-java" class="btn small">Java / Spring</button>
+                </div>
+              </div>
+              <pre id="overview-lang-code" class="code-box"></pre>
+            </div>
+          </div>
+        </section>
+
+        <section class="card accordion-section" aria-labelledby="glossary-heading">
+          <h2 id="glossary-heading">Plain-English Glossary (No Jargon Left Behind)</h2>
+          <p class="muted-note">New to feature management terms? Open any question below.</p>
+          <div class="accordion">
+            <details>
+              <summary>What is OpenFeature?</summary>
+              <div class="accordion-body">
+                <p>OpenFeature is an open-source standard (backed by the CNCF, like Kubernetes) that defines one common way to check feature flags in your code. Think of it like JDBC for databases: your app talks to one clean API, and Pallattu Flags plugs in underneath.</p>
+              </div>
+            </details>
+            <details>
+              <summary>What is OFREP, and why do browser apps use it?</summary>
+              <div class="accordion-body">
+                <p>OFREP stands for OpenFeature Remote Evaluation Protocol. Instead of sending your entire rulebook (like internal email addresses or upcoming secret feature names) to a user's browser, React and Angular apps send the current user info to your server and get back only the final answers (like <code>true</code> or <code>false</code>).</p>
+              </div>
+            </details>
+            <details>
+              <summary>What does "zero runtime dependencies" mean?</summary>
+              <div class="accordion-body">
+                <p>Most packages pull in dozens of external libraries made by unrelated authors. Zero runtime dependencies means the core Pallattu Flags evaluators run on standard JavaScript or Java alone, which avoids supply-chain surprises, version conflicts, and bloated bundles.</p>
+              </div>
+            </details>
+            <details>
+              <summary>How does a 10% rollout keep the same user in the same group?</summary>
+              <div class="accordion-body">
+                <p>Instead of flipping a random coin on every page load, the SDK runs a deterministic hash (MurmurHash3) on the flag name plus the user ID. That always produces the same bucket number between <code>0</code> and <code>99,999</code>, so User 42 sees a consistent experience across reloads and across both Java and Node backends.</p>
+              </div>
+            </details>
+            <details>
+              <summary>What is a flag prerequisite?</summary>
+              <div class="accordion-body">
+                <p>A prerequisite lets one flag depend on another. For example, <code>express-checkout</code> can stay automatically off unless <code>new-checkout</code> is turned on first, preventing half-finished features from activating out of order.</p>
+              </div>
+            </details>
+            <details>
+              <summary>Why self-host instead of paying for a SaaS tool?</summary>
+              <div class="accordion-body">
+                <p>Hosted flag vendors often charge per developer seat and store your customer attributes on someone else's cloud. Self-hosting Pallattu Flags means zero license fees, full control over privacy and compliance, and simple deployment anywhere Docker runs.</p>
+              </div>
+            </details>
+          </div>
+        </section>
+      </div>
     </section>
 
-    <section role="tabpanel" aria-labelledby="tab-playground" id="panel-playground" tabindex="0">
+    <section role="tabpanel" aria-labelledby="tab-playground" id="panel-playground" hidden>
       <div class="grid-2">
         <div class="card">
           <div class="card-header">

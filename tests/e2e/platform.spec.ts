@@ -160,8 +160,35 @@ test.describe("Pallattu Flags Platform E2E", () => {
     await expect(page.locator("#audit-verify-status")).toContainText("Audit hash chain verified");
   });
 
-  test("Docs & Demo Site: live playground, MurmurHash3 simulator, codegen, theme toggle", async ({ page }) => {
+  test("Docs & Demo Site: beginner overview, live playground, MurmurHash3 simulator, codegen, theme toggle", async ({ page }) => {
     await page.goto(demoUrl);
+
+    // Default Start Here overview panel
+    await expect(page.locator("#panel-overview")).toBeVisible();
+    await expect(page.locator("#panel-playground")).toBeHidden();
+    await expect(page.locator("#panel-overview")).toContainText("Turn app features on or off in 1 second");
+
+    // 5-second mini-demo interaction
+    await expect(page.locator("#mini-app-preview")).toContainText("new-checkout = TRUE");
+    await page.click("#mini-flag-toggle");
+    await expect(page.locator("#mini-app-preview")).toContainText("new-checkout = FALSE");
+    await page.click("#mini-flag-toggle");
+    await page.check("#mini-beta-only-toggle");
+    await expect(page.locator("#mini-app-preview")).toContainText("new-checkout = FALSE");
+    await page.click("#mini-user-beta");
+    await expect(page.locator("#mini-app-preview")).toContainText("new-checkout = TRUE");
+    await expect(page.locator("#mini-eval-reason")).toContainText("TARGETING_MATCH");
+
+    // Glossary accordion
+    const firstGlossary = page.locator(".accordion details").first();
+    await firstGlossary.locator("summary").click();
+    await expect(firstGlossary).toHaveAttribute("open", "");
+    await expect(firstGlossary.locator(".accordion-body")).toBeVisible();
+
+    // Navigate from Overview CTA into Live Playground
+    await page.locator('[data-goto-tab="tab-playground"]').first().click();
+    await expect(page.locator("#panel-overview")).toBeHidden();
+    await expect(page.locator("#panel-playground")).toBeVisible();
 
     await expect(page.locator("#flag-controls-list").locator("> *").first()).toBeVisible();
     await expect(page.locator("#playground-results-tbody tr").first()).toBeVisible();

@@ -205,10 +205,13 @@ function setupTabs(): void {
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   const panels = Array.from(document.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
 
-  const selectTab = (tabId: string) => {
+  const activateTab = (tabId: string, focusTab = false) => {
+    let matchedTab: HTMLButtonElement | undefined;
     for (const t of tabs) {
       const active = t.id === tabId;
       t.setAttribute("aria-selected", String(active));
+      t.tabIndex = active ? 0 : -1;
+      if (active) matchedTab = t;
     }
     for (const p of panels) {
       const active = p.getAttribute("aria-labelledby") === tabId;
@@ -219,14 +222,226 @@ function setupTabs(): void {
         p.removeAttribute("tabindex");
       }
     }
+    if (matchedTab) {
+      matchedTab.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (focusTab) matchedTab.focus();
+    }
   };
 
-  for (const tab of tabs) {
+  tabs.forEach((tab, idx) => {
+    tab.tabIndex = tab.getAttribute("aria-selected") === "true" ? 0 : -1;
     tab.addEventListener("click", () => {
-      selectTab(tab.id);
-      tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+      activateTab(tab.id);
+    });
+    tab.addEventListener("keydown", (event) => {
+      let nextIdx = idx;
+      if (event.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+      else if (event.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") nextIdx = 0;
+      else if (event.key === "End") nextIdx = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      activateTab(tabs[nextIdx].id, true);
+    });
+  });
+
+  for (const cta of document.querySelectorAll<HTMLElement>("[data-goto-tab]")) {
+    cta.addEventListener("click", () => {
+      const targetTab = cta.dataset.gotoTab;
+      if (!targetTab) return;
+      activateTab(targetTab);
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
     });
   }
+}
+
+const OVERVIEW_VISITORS: Array<{
+  btnId: string;
+  label: string;
+  context: EvaluationContext;
+}> = [
+  {
+    btnId: "mini-user-student",
+    label: "Regular Student",
+    context: { targetingKey: "student-101", email: "alice@state.edu", plan: "free" },
+  },
+  {
+    btnId: "mini-user-beta",
+    label: "Beta Club",
+    context: { targetingKey: "student-204", email: "sam@beta.edu", plan: "free" },
+  },
+  {
+    btnId: "mini-user-pro",
+    label: "Pro Member",
+    context: { targetingKey: "student-309", email: "maya@club.org", plan: "pro" },
+  },
+];
+
+const QUICKSTART_SNIPPETS: Record<"js" | "java", string> = {
+  js: `import { OpenFeature } from "@openfeature/server-sdk";
+import { PallattuSyncProvider } from "@pallattu/flags-openfeature-server";
+
+await OpenFeature.setProviderAndWait(
+  new PallattuSyncProvider({ baseUrl: "http://localhost:8080", apiKey: "srv_..." })
+);
+const client = OpenFeature.getClient();
+const showCheckout = await client.getBooleanValue("new-checkout", false, {
+  targetingKey: user.id,
+  email: user.email,
+});`,
+  java: `PallattuFlagsProvider provider = PallattuFlagsProvider.builder()
+    .baseUrl("http://localhost:8080")
+    .apiKey("srv_...")
+    .build();
+OpenFeatureAPI.getInstance().setProviderAndWait(provider);
+
+Client client = OpenFeatureAPI.getInstance().getClient();
+boolean showCheckout = client.getBooleanValue("new-checkout", false, new MutableContext(userId));`,
+};
+
+function setupOverview(): void {
+  const flagToggleBtn = document.getElementById("mini-flag-toggle") as HTMLButtonElement | null;
+  const betaOnlyToggle = document.getElementById("mini-beta-only-toggle") as HTMLInputElement | null;
+  const previewBox = document.getElementById("mini-app-preview");
+  const reasonBadge = document.getElementById("mini-eval-reason");
+  const codeBox = document.getElementById("mini-code-snippet");
+
+  let flagEnabled = true;
+  let betaOnly = false;
+  let activeVisitorBtnId = OVERVIEW_VISITORS[0].btnId;
+
+  const renderMiniDemo = () => {
+    const visitor =
+      OVERVIEW_VISITORS.find((v) => v.btnId === activeVisitorBtnId) ?? OVERVIEW_VISITORS[0];
+
+    for (const v of OVERVIEW_VISITORS) {
+      const btn = document.getElementById(v.btnId);
+      if (btn) {
+        btn.classList.toggle("primary", v.btnId === visitor.btnId);
+      }
+    }
+
+    if (flagToggleBtn) {
+      flagToggleBtn.textContent = flagEnabled ? "ON" : "OFF";
+      flagToggleBtn.classList.toggle("primary", flagEnabled);
+    }
+
+    const doc: FlagsDocument = {
+      schemaVersion: "1.0",
+      revision: "mini-1",
+      updatedAt: "2026-12-16T00:00:00Z",
+      flags: {
+        "new-checkout": {
+          type: "boolean",
+          state: flagEnabled ? "ENABLED" : "DISABLED",
+          variants: { on: true, off: false },
+          defaultVariant: betaOnly ? "off" : "on",
+          disabledVariant: "off",
+          rules: betaOnly
+            ? [
+                {
+                  id: "beta-club-only",
+                  conditions: [{ attribute: "email", operator: "endsWith", value: "@beta.edu" }],
+                  variant: "on",
+                },
+              ]
+            : undefined,
+        },
+      },
+    };
+
+    const details = new FlagEvaluator(doc).evaluateBoolean(
+      "new-checkout",
+      false,
+      visitor.context
+    );
+
+    if (reasonBadge) {
+      reasonBadge.textContent = `Reason: ${details.reason}`;
+    }
+
+    if (previewBox) {
+      const header = el("div", undefined, "app-preview-header");
+      header.append(
+        el("strong", `Campus Storefront (viewing as ${visitor.label})`),
+        el(
+          "span",
+          details.value ? "new-checkout = TRUE" : "new-checkout = FALSE",
+          `app-preview-status ${details.value ? "is-on" : "is-off"}`
+        )
+      );
+
+      const copy = el(
+        "p",
+        details.value
+          ? "Showing the new 1-click Express Checkout button to this visitor."
+          : "New checkout is hidden for this visitor. Falling back safely to Classic Checkout.",
+        "muted-note"
+      );
+
+      const mockBtn = el(
+        "button",
+        details.value ? "Express Checkout (New!)" : "Standard Checkout (Classic)",
+        details.value ? "btn primary" : "btn"
+      );
+      mockBtn.type = "button";
+
+      previewBox.replaceChildren(header, copy, mockBtn);
+    }
+
+    if (codeBox) {
+      codeBox.textContent = `const user = { targetingKey: "${visitor.context.targetingKey}", email: "${visitor.context.email}" };
+const showExpress = flags.getBooleanValue("new-checkout", false, user);
+// Evaluated live right now -> ${String(details.value)} (${details.reason})
+return showExpress ? renderExpressCheckout() : renderClassicCheckout();`;
+    }
+  };
+
+  flagToggleBtn?.addEventListener("click", () => {
+    flagEnabled = !flagEnabled;
+    renderMiniDemo();
+  });
+
+  betaOnlyToggle?.addEventListener("change", () => {
+    betaOnly = betaOnlyToggle.checked;
+    renderMiniDemo();
+  });
+
+  for (const visitor of OVERVIEW_VISITORS) {
+    document.getElementById(visitor.btnId)?.addEventListener("click", () => {
+      activeVisitorBtnId = visitor.btnId;
+      renderMiniDemo();
+    });
+  }
+
+  renderMiniDemo();
+
+  const dockerCopyBtn = document.getElementById("overview-copy-docker-btn");
+  const dockerCode = document.getElementById("overview-docker-code");
+  dockerCopyBtn?.addEventListener("click", () => {
+    const text = dockerCode?.textContent ?? "";
+    void navigator.clipboard?.writeText(text).then(() => {
+      dockerCopyBtn.textContent = "Copied";
+      setTimeout(() => {
+        dockerCopyBtn.textContent = "Copy Command";
+      }, 1500);
+    });
+  });
+
+  const jsBtn = document.getElementById("overview-lang-js");
+  const javaBtn = document.getElementById("overview-lang-java");
+  const langCode = document.getElementById("overview-lang-code");
+
+  const renderQuickstartLang = (lang: "js" | "java") => {
+    if (langCode) langCode.textContent = QUICKSTART_SNIPPETS[lang];
+    jsBtn?.classList.toggle("primary", lang === "js");
+    javaBtn?.classList.toggle("primary", lang === "java");
+  };
+
+  jsBtn?.addEventListener("click", () => renderQuickstartLang("js"));
+  javaBtn?.addEventListener("click", () => renderQuickstartLang("java"));
+  renderQuickstartLang("js");
 }
 
 function renderFlagControls(): void {
@@ -580,6 +795,7 @@ function setupDocs(): void {
 
 setupThemeToggle();
 setupTabs();
+setupOverview();
 setupPlayground();
 setupBucketingSimulator();
 setupCodegen();
