@@ -65,4 +65,38 @@ describe("validateFlagsDocument", () => {
   it("throws a descriptive error from assertValidFlagsDocument", () => {
     expect(() => assertValidFlagsDocument(null)).toThrow(/Invalid FlagsDocument/);
   });
+
+  it("rejects missing prerequisite references and prerequisite cycles", () => {
+    const result = validateFlagsDocument({
+      schemaVersion: "1.0",
+      revision: "rev-prereq",
+      flags: {
+        a: {
+          type: "boolean",
+          state: "ENABLED",
+          variants: { on: true, off: false },
+          defaultVariant: "off",
+          prerequisites: [{ flagKey: "b", variant: "on" }],
+        },
+        b: {
+          type: "boolean",
+          state: "ENABLED",
+          variants: { on: true, off: false },
+          defaultVariant: "off",
+          prerequisites: [{ flagKey: "a", variant: "on" }],
+        },
+        c: {
+          type: "boolean",
+          state: "ENABLED",
+          variants: { on: true, off: false },
+          defaultVariant: "off",
+          prerequisites: [{ flagKey: "missing-flag", variant: "on" }],
+        },
+      },
+    });
+    expect(result.valid).toBe(false);
+    const paths = result.issues.map((i) => i.path);
+    expect(paths).toContain("flags.c.prerequisites[0].flagKey");
+    expect(paths.some((p) => p.endsWith(".prerequisites"))).toBe(true);
+  });
 });

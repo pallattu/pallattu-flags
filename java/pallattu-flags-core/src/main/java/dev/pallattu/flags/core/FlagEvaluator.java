@@ -99,6 +99,18 @@ public final class FlagEvaluator {
       T defaultValue,
       EvaluationContext context
   ) {
+    return evaluateInternal(doc, flagKey, expectedType, defaultValue, context, new java.util.HashSet<>());
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <T> EvaluationDetails<T> evaluateInternal(
+      FlagsDocument doc,
+      String flagKey,
+      FlagType expectedType,
+      T defaultValue,
+      EvaluationContext context,
+      java.util.Set<String> visited
+  ) {
     EvaluationContext ctx = context == null ? EvaluationContext.empty() : context;
     FlagDefinition flag = doc.flags().get(flagKey);
     if (flag == null) {
@@ -131,6 +143,66 @@ public final class FlagEvaluator {
           ? flag.disabledVariant()
           : flag.defaultVariant();
       return resolveVariant(flagKey, flag, variantName, EvaluationReason.DISABLED, expectedType, defaultValue);
+    }
+
+    List<FlagPrerequisite> prereqs = flag.prerequisites();
+    if (prereqs != null && !prereqs.isEmpty()) {
+      java.util.Set<String> nextVisited = new java.util.HashSet<>(visited);
+      nextVisited.add(flagKey);
+
+      for (FlagPrerequisite prereq : prereqs) {
+        if (nextVisited.contains(prereq.flagKey())) {
+          return new EvaluationDetails<>(
+              flagKey,
+              defaultValue,
+              null,
+              EvaluationReason.ERROR,
+              ErrorCode.PARSE_ERROR,
+              "Prerequisite cycle detected at \"" + prereq.flagKey() + "\".",
+              flag.metadata()
+          );
+        }
+
+        FlagDefinition prereqFlag = doc.flags().get(prereq.flagKey());
+        if (prereqFlag == null || prereqFlag.state() != FlagState.ENABLED) {
+          String disabledVariant = flag.disabledVariant() != null
+              ? flag.disabledVariant()
+              : flag.defaultVariant();
+          return resolveVariant(
+              flagKey, flag, disabledVariant, EvaluationReason.DISABLED, expectedType, defaultValue
+          );
+        }
+
+        Object prereqDefault = prereqFlag.variants().get(prereqFlag.defaultVariant());
+        EvaluationDetails<Object> prereqRes = evaluateInternal(
+            doc, prereq.flagKey(), prereqFlag.type(), prereqDefault, ctx, nextVisited
+        );
+
+        if (prereqRes.reason() == EvaluationReason.ERROR
+            && prereqRes.errorCode() == ErrorCode.PARSE_ERROR
+            && prereqRes.errorMessage() != null
+            && prereqRes.errorMessage().contains("Prerequisite cycle")) {
+          return new EvaluationDetails<>(
+              flagKey,
+              defaultValue,
+              null,
+              EvaluationReason.ERROR,
+              ErrorCode.PARSE_ERROR,
+              prereqRes.errorMessage(),
+              flag.metadata()
+          );
+        }
+
+        if (prereqRes.reason() == EvaluationReason.ERROR
+            || !Objects.equals(prereqRes.variant(), prereq.variant())) {
+          String disabledVariant = flag.disabledVariant() != null
+              ? flag.disabledVariant()
+              : flag.defaultVariant();
+          return resolveVariant(
+              flagKey, flag, disabledVariant, EvaluationReason.DISABLED, expectedType, defaultValue
+          );
+        }
+      }
     }
 
     List<TargetingRule> rules = flag.rules();

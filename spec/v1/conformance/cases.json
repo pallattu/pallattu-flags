@@ -253,6 +253,48 @@
             }
           }
         ]
+      },
+      "prereq-base": {
+        "type": "boolean",
+        "state": "ENABLED",
+        "variants": { "on": true, "off": false },
+        "defaultVariant": "off",
+        "rules": [
+          {
+            "conditions": [
+              { "attribute": "plan", "operator": "eq", "value": "pro" }
+            ],
+            "variant": "on"
+          }
+        ]
+      },
+      "prereq-mid": {
+        "type": "string",
+        "state": "ENABLED",
+        "variants": { "enabled": "ready", "blocked": "locked" },
+        "defaultVariant": "enabled",
+        "disabledVariant": "blocked",
+        "prerequisites": [
+          { "flagKey": "prereq-base", "variant": "on" }
+        ]
+      },
+      "prereq-leaf": {
+        "type": "string",
+        "state": "ENABLED",
+        "variants": { "active": "leaf-active", "fallback": "leaf-default", "locked": "leaf-locked" },
+        "defaultVariant": "fallback",
+        "disabledVariant": "locked",
+        "prerequisites": [
+          { "flagKey": "prereq-mid", "variant": "enabled" }
+        ],
+        "rules": [
+          {
+            "conditions": [
+              { "attribute": "region", "operator": "eq", "value": "us" }
+            ],
+            "variant": "active"
+          }
+        ]
       }
     }
   },
@@ -701,6 +743,45 @@
         "value": "variant-default",
         "variant": "default",
         "reason": "DEFAULT"
+      }
+    },
+    {
+      "name": "prerequisite met allows dependent flag evaluation",
+      "flagKey": "prereq-mid",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "plan": "pro" },
+      "expected": {
+        "flagKey": "prereq-mid",
+        "value": "ready",
+        "variant": "enabled",
+        "reason": "STATIC"
+      }
+    },
+    {
+      "name": "prerequisite not met falls back to disabledVariant with DISABLED",
+      "flagKey": "prereq-mid",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "plan": "free" },
+      "expected": {
+        "flagKey": "prereq-mid",
+        "value": "locked",
+        "variant": "blocked",
+        "reason": "DISABLED"
+      }
+    },
+    {
+      "name": "chained prerequisites evaluate transitively",
+      "flagKey": "prereq-leaf",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "plan": "pro", "region": "us" },
+      "expected": {
+        "flagKey": "prereq-leaf",
+        "value": "leaf-active",
+        "variant": "active",
+        "reason": "TARGETING_MATCH"
       }
     }
   ]

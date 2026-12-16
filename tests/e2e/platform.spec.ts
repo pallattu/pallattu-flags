@@ -58,6 +58,7 @@ test.describe("Pallattu Flags Platform E2E", () => {
     await storage.ensureBootstrap();
     controlPlaneApp = createServerApp(storage, {
       uiDir: join(rootDir, "ui/public"),
+      schedulePollIntervalMs: 0,
     });
     const { url } = await controlPlaneApp.listen(0, "127.0.0.1");
     controlPlaneUrl = url;
@@ -132,6 +133,29 @@ test.describe("Pallattu Flags Platform E2E", () => {
     await page.locator("#cr-tbody button", { hasText: "Approve" }).first().click();
     await expect(page.locator("#cr-tbody")).toContainText("approved");
     await expect(page.locator("#telemetry-tbody")).toContainText("e2e-rollout");
+
+    // Scheduled Change, Webhook registration, Protection toggle, and Promotion
+    await page.fill("#schedule-title-input", "E2E Schedule");
+    await page.fill("#schedule-at-input", "2099-01-01T00:00:00Z");
+    await page.click('#create-schedule-form button[type="submit"]');
+    await expect(page.locator("#schedules-tbody")).toContainText("E2E Schedule");
+
+    await page.fill("#webhook-name-input", "E2E Hook");
+    await page.fill("#webhook-url-input", "https://example.invalid/webhook");
+    await page.click('#create-webhook-form button[type="submit"]');
+    await expect(page.locator("#webhook-secret-value")).toContainText("whsec_");
+    await expect(page.locator("#webhooks-tbody")).toContainText("E2E Hook");
+
+    await page.check("#env-require-approval-toggle");
+    await expect(page.locator("#env-require-approval-toggle")).toBeChecked();
+
+    await page.click('#promote-form button[type="submit"]');
+    await expect(page.locator("#status-banner")).toContainText("Promoted flags");
+
+    // Audit Log chain verification & filter bar
+    await page.click('.tab-btn[data-tab="audit"]');
+    await page.click("#audit-verify-btn");
+    await expect(page.locator("#audit-verify-status")).toContainText("Audit hash chain verified");
   });
 
   test("Docs & Demo Site: live playground, MurmurHash3 simulator, codegen, theme toggle", async ({ page }) => {

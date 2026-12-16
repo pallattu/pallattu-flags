@@ -15,22 +15,30 @@ export { SqliteStorage } from "./storage/sqlite.js";
 export { PostgresStorage } from "./storage/postgres.js";
 export { OidcVerifier } from "./auth/oidc.js";
 export type { VerifiedOidcIdentity } from "./auth/oidc.js";
+export { WebhookDispatcher, signWebhookPayload } from "./webhooks.js";
 export type {
   AdminRole,
   ApiKeyRecord,
   ApiKeyType,
+  AuditChainVerification,
   AuditEntry,
+  AuditFilter,
   ChangeRequestDiff,
   ChangeRequestRecord,
   ChangeRequestStatus,
   CreatedApiKey,
+  CreatedWebhook,
   Environment,
   FlagTelemetrySummary,
   OidcConfig,
   Project,
   RevisionRecord,
+  ScheduledChangeRecord,
+  ScheduledChangeStatus,
   ServerConfig,
   TelemetryBatchItem,
+  WebhookDeliveryRecord,
+  WebhookRecord,
 } from "./types.js";
 
 function resolveDefaultUiDir(): string | undefined {

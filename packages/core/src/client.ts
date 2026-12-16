@@ -22,6 +22,15 @@ export type ClientEventListener<E extends ClientEvent> = (
   payload: ClientEventPayloads[E]
 ) => void;
 
+export interface TelemetryOptions {
+  /** Enable batched evaluation telemetry uploads to POST /api/v1/sync/telemetry. */
+  enabled?: boolean;
+  /** Periodic flush interval in milliseconds. Defaults to 30000. */
+  flushIntervalMs?: number;
+  /** Flush early once total buffered evaluation count reaches this threshold. Defaults to 100. */
+  maxBatchSize?: number;
+}
+
 export interface PallattuFlagsClientOptions {
   /** Optional initial or offline ruleset document. */
   initialDocument?: FlagsDocument;
@@ -43,6 +52,8 @@ export interface PallattuFlagsClientOptions {
   fetch?: typeof globalThis.fetch;
   /** Start background syncing on construction when syncMode is not "static". Defaults to true. */
   autoStart?: boolean;
+  /** Optional batched evaluation telemetry reporting to the control plane. */
+  telemetry?: boolean | TelemetryOptions;
 }
 
 /**
@@ -58,6 +69,9 @@ export class PallattuFlagsClient {
   private readonly reconnectBaseDelayMs: number;
   private readonly reconnectMaxDelayMs: number;
   private readonly fetchFn: typeof globalThis.fetch;
+  private readonly telemetryEnabled: boolean;
+  private readonly telemetryFlushIntervalMs: number;
+  private readonly telemetryMaxBatchSize: number;
 
   private evaluator: FlagEvaluator | null = null;
   private etag: string | null = null;
@@ -65,6 +79,9 @@ export class PallattuFlagsClient {
   private closed = false;
   private readyResolved = false;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private telemetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private telemetryCounts = new Map<string, number>();
+  private telemetryTotal = 0;
   private sseAbort: AbortController | null = null;
   private sseAttempts = 0;
 
@@ -90,6 +107,12 @@ export class PallattuFlagsClient {
     this.reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? 1_000;
     this.reconnectMaxDelayMs = options.reconnectMaxDelayMs ?? 30_000;
     this.fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis);
+
+    const telOpt = typeof options.telemetry === "object" ? options.telemetry : undefined;
+    this.telemetryEnabled =
+      options.telemetry === true || (telOpt !== undefined && telOpt.enabled !== false);
+    this.telemetryFlushIntervalMs = telOpt?.flushIntervalMs ?? 30_000;
+    this.telemetryMaxBatchSize = telOpt?.maxBatchSize ?? 100;
 
     this.readyPromise = new Promise<void>((resolve) => {
       this.resolveReady = resolve;
@@ -131,6 +154,9 @@ export class PallattuFlagsClient {
     } else if (this.syncMode === "sse") {
       void this.runSseLoop();
     }
+    if (this.telemetryEnabled && this.telemetryFlushIntervalMs > 0) {
+      this.scheduleTelemetryFlush();
+    }
   }
 
   /** Stops all background timers and active SSE streams. */
@@ -140,9 +166,16 @@ export class PallattuFlagsClient {
       clearTimeout(this.pollTimer);
       this.pollTimer = null;
     }
+    if (this.telemetryTimer !== null) {
+      clearTimeout(this.telemetryTimer);
+      this.telemetryTimer = null;
+    }
     if (this.sseAbort) {
       this.sseAbort.abort();
       this.sseAbort = null;
+    }
+    if (this.telemetryEnabled && this.telemetryCounts.size > 0 && this.serverUrl) {
+      void this.flushTelemetry();
     }
     this.markReady();
   }
@@ -239,7 +272,9 @@ export class PallattuFlagsClient {
     if (!this.evaluator) {
       return this.notReadyResult(flagKey, defaultValue);
     }
-    return this.evaluator.evaluateBoolean(flagKey, defaultValue, context);
+    const res = this.evaluator.evaluateBoolean(flagKey, defaultValue, context);
+    this.recordTelemetryResult(res);
+    return res;
   }
 
   evaluateString(
@@ -250,7 +285,9 @@ export class PallattuFlagsClient {
     if (!this.evaluator) {
       return this.notReadyResult(flagKey, defaultValue);
     }
-    return this.evaluator.evaluateString(flagKey, defaultValue, context);
+    const res = this.evaluator.evaluateString(flagKey, defaultValue, context);
+    this.recordTelemetryResult(res);
+    return res;
   }
 
   evaluateNumber(
@@ -261,7 +298,9 @@ export class PallattuFlagsClient {
     if (!this.evaluator) {
       return this.notReadyResult(flagKey, defaultValue);
     }
-    return this.evaluator.evaluateNumber(flagKey, defaultValue, context);
+    const res = this.evaluator.evaluateNumber(flagKey, defaultValue, context);
+    this.recordTelemetryResult(res);
+    return res;
   }
 
   evaluateObject<T extends Record<string, unknown> | unknown[]>(
@@ -272,14 +311,68 @@ export class PallattuFlagsClient {
     if (!this.evaluator) {
       return this.notReadyResult(flagKey, defaultValue);
     }
-    return this.evaluator.evaluateObject(flagKey, defaultValue, context);
+    const res = this.evaluator.evaluateObject(flagKey, defaultValue, context);
+    this.recordTelemetryResult(res);
+    return res;
   }
 
   evaluateAll(context?: EvaluationContext): Record<string, EvaluationDetails<unknown>> {
     if (!this.evaluator) {
       return {};
     }
-    return this.evaluator.evaluateAll(context);
+    const all = this.evaluator.evaluateAll(context);
+    for (const res of Object.values(all)) {
+      this.recordTelemetryResult(res);
+    }
+    return all;
+  }
+
+  /** Flushes buffered flag evaluation counts to POST /api/v1/sync/telemetry. */
+  async flushTelemetry(): Promise<boolean> {
+    if (!this.serverUrl || this.telemetryCounts.size === 0) {
+      return false;
+    }
+    const snapshot = this.telemetryCounts;
+    this.telemetryCounts = new Map();
+    this.telemetryTotal = 0;
+
+    const evaluations = Array.from(snapshot.entries()).map(([composite, count]) => {
+      const sep = composite.indexOf("\0");
+      return {
+        flagKey: composite.slice(0, sep),
+        variant: composite.slice(sep + 1),
+        count,
+      };
+    });
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (this.apiKey) {
+      headers.Authorization = `Bearer ${this.apiKey}`;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+
+    try {
+      const response = await this.fetchFn(`${this.serverUrl}/api/v1/sync/telemetry`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ evaluations }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        this.restoreTelemetry(snapshot);
+        return false;
+      }
+      return true;
+    } catch {
+      this.restoreTelemetry(snapshot);
+      return false;
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
 
   getBooleanValue(
@@ -312,6 +405,47 @@ export class PallattuFlagsClient {
     context?: EvaluationContext
   ): T {
     return this.evaluateObject(flagKey, defaultValue, context).value;
+  }
+
+  private recordTelemetryResult(details: EvaluationDetails<unknown>): void {
+    if (!this.telemetryEnabled || !details.variant) {
+      return;
+    }
+    const key = `${details.flagKey}\0${details.variant}`;
+    if (!this.telemetryCounts.has(key) && this.telemetryCounts.size >= 10_000) {
+      return;
+    }
+    this.telemetryCounts.set(key, (this.telemetryCounts.get(key) ?? 0) + 1);
+    this.telemetryTotal += 1;
+    if (this.telemetryTotal >= this.telemetryMaxBatchSize && this.serverUrl) {
+      void this.flushTelemetry();
+    }
+  }
+
+  private restoreTelemetry(batch: Map<string, number>): void {
+    for (const [key, count] of batch.entries()) {
+      if (!this.telemetryCounts.has(key) && this.telemetryCounts.size >= 10_000) {
+        continue;
+      }
+      this.telemetryCounts.set(key, (this.telemetryCounts.get(key) ?? 0) + count);
+      this.telemetryTotal += count;
+    }
+  }
+
+  private scheduleTelemetryFlush(): void {
+    if (this.closed) {
+      return;
+    }
+    this.telemetryTimer = setTimeout(() => {
+      void this.flushTelemetry().finally(() => {
+        if (!this.closed) {
+          this.scheduleTelemetryFlush();
+        }
+      });
+    }, this.telemetryFlushIntervalMs);
+    if (typeof this.telemetryTimer === "object" && "unref" in this.telemetryTimer) {
+      (this.telemetryTimer as { unref?: () => void }).unref?.();
+    }
   }
 
   private notReadyResult<T>(flagKey: string, defaultValue: T): EvaluationDetails<T> {

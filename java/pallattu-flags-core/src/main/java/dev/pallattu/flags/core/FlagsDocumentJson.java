@@ -54,13 +54,30 @@ public final class FlagsDocumentJson {
           ? (Map<String, Object>) m
           : Map.of();
       List<TargetingRule> rules = parseRules((List<?>) f.get("rules"));
+      List<FlagPrerequisite> prerequisites = parsePrerequisites((List<?>) f.get("prerequisites"));
 
       flags.put(entry.getKey(), new FlagDefinition(
-          type, state, variants, defaultVariant, disabledVariant, metadata, rules
+          type, state, variants, defaultVariant, disabledVariant, metadata, rules, prerequisites
       ));
     }
 
     return new FlagsDocument(schemaVersion, revision, updatedAt, segments, flags);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<FlagPrerequisite> parsePrerequisites(List<?> rawPrereqs) {
+    if (rawPrereqs == null) {
+      return List.of();
+    }
+    List<FlagPrerequisite> list = new ArrayList<>();
+    for (Object item : rawPrereqs) {
+      Map<String, Object> p = (Map<String, Object>) item;
+      list.add(new FlagPrerequisite(
+          (String) p.get("flagKey"),
+          (String) p.get("variant")
+      ));
+    }
+    return list;
   }
 
   @SuppressWarnings("unchecked")

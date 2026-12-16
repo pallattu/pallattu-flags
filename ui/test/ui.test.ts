@@ -26,6 +26,10 @@ describe("Admin Web Console (ui/)", () => {
     expect(html).toContain('id="rules-builder"');
     expect(html).toContain('id="role-badge"');
     expect(html).toContain('id="panel-governance"');
+    expect(html).toContain('id="audit-verify-btn"');
+    expect(html).toContain('id="env-require-approval-toggle"');
+    expect(html).toContain('id="create-schedule-form"');
+    expect(html).toContain('id="create-webhook-form"');
     expect(html).toContain("<dialog ");
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toContain("aria-modal");

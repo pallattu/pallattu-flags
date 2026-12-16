@@ -161,6 +161,21 @@
         "type": ["string", "number", "boolean"]
       }
     },
+    "FlagPrerequisite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["flagKey", "variant"],
+      "properties": {
+        "flagKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "variant": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "FlagDefinition": {
       "type": "object",
       "additionalProperties": false,
@@ -189,6 +204,12 @@
         },
         "metadata": {
           "$ref": "#/$defs/FlagMetadata"
+        },
+        "prerequisites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FlagPrerequisite"
+          }
         },
         "rules": {
           "type": "array",

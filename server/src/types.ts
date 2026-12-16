@@ -27,6 +27,7 @@ export interface Environment {
   key: string;
   name: string;
   revision: string;
+  requireApproval: boolean;
   document: FlagsDocument;
   updatedAt: string;
 }
@@ -99,7 +100,67 @@ export interface AuditEntry {
   action: string;
   target: string;
   details: Record<string, unknown>;
+  prevHash: string;
+  entryHash: string;
   createdAt: string;
+}
+
+export interface AuditFilter {
+  environmentId?: string;
+  actor?: string;
+  action?: string;
+  target?: string;
+  from?: string;
+  to?: string;
+  beforeId?: number;
+  limit?: number;
+}
+
+export interface AuditChainVerification {
+  valid: boolean;
+  checked: number;
+  brokenAtId?: number;
+}
+
+export interface WebhookRecord {
+  id: string;
+  environmentId: string;
+  name: string;
+  url: string;
+  events: string[];
+  enabled: boolean;
+  hasSecret: boolean;
+  createdAt: string;
+}
+
+export interface CreatedWebhook extends WebhookRecord {
+  secret: string;
+}
+
+export interface WebhookDeliveryRecord {
+  id: number;
+  webhookId: string;
+  event: string;
+  statusCode: number | null;
+  success: boolean;
+  attempt: number;
+  error: string | null;
+  createdAt: string;
+}
+
+export type ScheduledChangeStatus = "pending" | "executed" | "cancelled" | "failed";
+
+export interface ScheduledChangeRecord {
+  id: string;
+  environmentId: string;
+  title: string;
+  proposedDocument: FlagsDocument;
+  executeAt: string;
+  status: ScheduledChangeStatus;
+  createdBy: string;
+  createdAt: string;
+  executedAt: string | null;
+  error: string | null;
 }
 
 export interface ServerConfig {
@@ -112,4 +173,6 @@ export interface ServerConfig {
   uiDir?: string;
   corsOrigin?: string;
   keepaliveIntervalMs?: number;
+  schedulePollIntervalMs?: number;
+  webhookRetryDelayMs?: number;
 }

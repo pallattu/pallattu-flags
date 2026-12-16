@@ -6,18 +6,34 @@ import { assertValidFlagsDocument, type FlagsDocument } from "@pallattu/flags";
 import type {
   ApiKeyRecord,
   ApiKeyType,
+  AuditChainVerification,
   AuditEntry,
+  AuditFilter,
   ChangeRequestDiff,
   ChangeRequestRecord,
   ChangeRequestStatus,
   CreatedApiKey,
+  CreatedWebhook,
   Environment,
   FlagTelemetrySummary,
   Project,
   RevisionRecord,
+  ScheduledChangeRecord,
+  ScheduledChangeStatus,
   TelemetryBatchItem,
+  WebhookDeliveryRecord,
+  WebhookRecord,
 } from "../types.js";
-import { buildTelemetrySummary, computeChangeRequestDiff } from "./helpers.js";
+import {
+  buildAuditWhereSql,
+  buildDocumentAuditDetails,
+  buildTelemetrySummary,
+  computeAuditEntryHash,
+  computeChangeRequestDiff,
+  normalizeAuditFilter,
+  validateWebhookUrl,
+  verifyAuditRows,
+} from "./helpers.js";
 import type { StorageAdapter } from "./interface.js";
 
 function sha256(value: string): string {
@@ -70,6 +86,7 @@ export class SqliteStorage implements StorageAdapter {
         key TEXT NOT NULL,
         name TEXT NOT NULL,
         revision TEXT NOT NULL,
+        require_approval INTEGER NOT NULL DEFAULT 0,
         document_json TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         UNIQUE(project_id, key)
@@ -93,6 +110,8 @@ export class SqliteStorage implements StorageAdapter {
         action TEXT NOT NULL,
         target TEXT NOT NULL,
         details_json TEXT NOT NULL,
+        prev_hash TEXT NOT NULL DEFAULT '',
+        entry_hash TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
       );
 
@@ -126,7 +145,53 @@ export class SqliteStorage implements StorageAdapter {
         last_evaluated_at TEXT NOT NULL,
         PRIMARY KEY (environment_id, flag_key, variant)
       );
+
+      CREATE TABLE IF NOT EXISTS webhooks (
+        id TEXT PRIMARY KEY,
+        environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        secret TEXT NOT NULL,
+        events_json TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS webhook_deliveries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        webhook_id TEXT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+        event TEXT NOT NULL,
+        status_code INTEGER,
+        success INTEGER NOT NULL,
+        attempt INTEGER NOT NULL,
+        error TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS scheduled_changes (
+        id TEXT PRIMARY KEY,
+        environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        proposed_document_json TEXT NOT NULL,
+        execute_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('pending', 'executed', 'cancelled', 'failed')),
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        executed_at TEXT,
+        error TEXT
+      );
     `);
+
+    this.ensureColumn("environments", "require_approval", "INTEGER NOT NULL DEFAULT 0");
+    this.ensureColumn("audit_logs", "prev_hash", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("audit_logs", "entry_hash", "TEXT NOT NULL DEFAULT ''");
+  }
+
+  private ensureColumn(table: string, column: string, definition: string): void {
+    const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === column)) {
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
   }
 
   async close(): Promise<void> {
@@ -201,7 +266,7 @@ export class SqliteStorage implements StorageAdapter {
   async listEnvironments(projectId: string): Promise<Environment[]> {
     const rows = this.db
       .prepare(
-        "SELECT id, project_id, key, name, revision, document_json, updated_at FROM environments WHERE project_id = ? ORDER BY key ASC"
+        "SELECT id, project_id, key, name, revision, require_approval, document_json, updated_at FROM environments WHERE project_id = ? ORDER BY key ASC"
       )
       .all(projectId) as Array<{
       id: string;
@@ -209,6 +274,7 @@ export class SqliteStorage implements StorageAdapter {
       key: string;
       name: string;
       revision: string;
+      require_approval: number;
       document_json: string;
       updated_at: string;
     }>;
@@ -218,6 +284,7 @@ export class SqliteStorage implements StorageAdapter {
       key: r.key,
       name: r.name,
       revision: r.revision,
+      requireApproval: Boolean(r.require_approval),
       document: JSON.parse(r.document_json) as FlagsDocument,
       updatedAt: r.updated_at,
     }));
@@ -226,7 +293,7 @@ export class SqliteStorage implements StorageAdapter {
   async getEnvironment(environmentId: string): Promise<Environment | null> {
     const row = this.db
       .prepare(
-        "SELECT id, project_id, key, name, revision, document_json, updated_at FROM environments WHERE id = ?"
+        "SELECT id, project_id, key, name, revision, require_approval, document_json, updated_at FROM environments WHERE id = ?"
       )
       .get(environmentId) as
       | {
@@ -235,6 +302,7 @@ export class SqliteStorage implements StorageAdapter {
           key: string;
           name: string;
           revision: string;
+          require_approval: number;
           document_json: string;
           updated_at: string;
         }
@@ -248,6 +316,7 @@ export class SqliteStorage implements StorageAdapter {
       key: row.key,
       name: row.name,
       revision: row.revision,
+      requireApproval: Boolean(row.require_approval),
       document: JSON.parse(row.document_json) as FlagsDocument,
       updatedAt: row.updated_at,
     };
@@ -258,15 +327,17 @@ export class SqliteStorage implements StorageAdapter {
     projectId: string;
     key: string;
     name: string;
+    requireApproval?: boolean;
   }): Promise<Environment> {
     const id = input.id && input.id.trim().length > 0 ? input.id.trim() : randomUUID();
     const updatedAt = new Date().toISOString();
     const revision = nextRevision();
+    const requireApproval = Boolean(input.requireApproval);
     const document = makeEmptyDocument(revision, updatedAt);
 
     this.db
       .prepare(
-        "INSERT INTO environments (id, project_id, key, name, revision, document_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO environments (id, project_id, key, name, revision, require_approval, document_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
       )
       .run(
         id,
@@ -274,6 +345,7 @@ export class SqliteStorage implements StorageAdapter {
         input.key,
         input.name,
         revision,
+        requireApproval ? 1 : 0,
         JSON.stringify(document),
         updatedAt
       );
@@ -290,9 +362,36 @@ export class SqliteStorage implements StorageAdapter {
       key: input.key,
       name: input.name,
       revision,
+      requireApproval,
       document,
       updatedAt,
     };
+  }
+
+  async updateEnvironmentSettings(
+    environmentId: string,
+    settings: { requireApproval: boolean },
+    actor = "admin"
+  ): Promise<Environment> {
+    const updatedAt = new Date().toISOString();
+    const result = this.db
+      .prepare("UPDATE environments SET require_approval = ?, updated_at = ? WHERE id = ?")
+      .run(settings.requireApproval ? 1 : 0, updatedAt, environmentId);
+    if (result.changes === 0) {
+      throw new Error(`Environment "${environmentId}" not found.`);
+    }
+    await this.recordAudit({
+      environmentId,
+      actor,
+      action: "environment.settings",
+      target: environmentId,
+      details: { requireApproval: settings.requireApproval },
+    });
+    const env = await this.getEnvironment(environmentId);
+    if (!env) {
+      throw new Error(`Environment "${environmentId}" not found.`);
+    }
+    return env;
   }
 
   async saveEnvironmentDocument(
@@ -302,6 +401,10 @@ export class SqliteStorage implements StorageAdapter {
     action = "document.update",
     target = environmentId
   ): Promise<Environment> {
+    const prevEnv = await this.getEnvironment(environmentId);
+    if (!prevEnv) {
+      throw new Error(`Environment "${environmentId}" not found.`);
+    }
     const updatedAt = new Date().toISOString();
     const revision = nextRevision();
     const nextDoc: FlagsDocument = assertValidFlagsDocument({
@@ -311,15 +414,11 @@ export class SqliteStorage implements StorageAdapter {
       updatedAt,
     });
 
-    const result = this.db
+    this.db
       .prepare(
         "UPDATE environments SET revision = ?, document_json = ?, updated_at = ? WHERE id = ?"
       )
       .run(revision, JSON.stringify(nextDoc), updatedAt, environmentId);
-
-    if (result.changes === 0) {
-      throw new Error(`Environment "${environmentId}" not found.`);
-    }
 
     this.db
       .prepare(
@@ -332,10 +431,7 @@ export class SqliteStorage implements StorageAdapter {
       actor,
       action,
       target,
-      details: {
-        revision,
-        flagCount: Object.keys(nextDoc.flags).length,
-      },
+      details: buildDocumentAuditDetails(prevEnv.document, nextDoc, action, target, revision),
     });
 
     const env = await this.getEnvironment(environmentId);
@@ -512,6 +608,17 @@ export class SqliteStorage implements StorageAdapter {
     }
     if (row.status !== "open") {
       throw new Error(`Change request "${input.changeRequestId}" is already ${row.status}.`);
+    }
+
+    const env = await this.getEnvironment(input.environmentId);
+    if (
+      input.decision === "approved" &&
+      env?.requireApproval &&
+      row.created_by === input.reviewedBy
+    ) {
+      throw new Error(
+        "4-eyes approval violation: change request author cannot approve their own proposal."
+      );
     }
 
     const reviewedAt = new Date().toISOString();
@@ -736,42 +843,55 @@ export class SqliteStorage implements StorageAdapter {
     target: string;
     details?: Record<string, unknown>;
   }): Promise<void> {
+    const latest = this.db
+      .prepare("SELECT entry_hash FROM audit_logs ORDER BY id DESC LIMIT 1")
+      .get() as { entry_hash?: string } | undefined;
+    const prevHash = latest?.entry_hash ?? "";
+    const detailsJson = JSON.stringify(entry.details ?? {});
     const createdAt = new Date().toISOString();
+    const entryHash = computeAuditEntryHash({
+      prevHash,
+      environmentId: entry.environmentId,
+      actor: entry.actor,
+      action: entry.action,
+      target: entry.target,
+      detailsJson,
+      createdAt,
+    });
     this.db
       .prepare(
-        "INSERT INTO audit_logs (environment_id, actor, action, target, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+        "INSERT INTO audit_logs (environment_id, actor, action, target, details_json, prev_hash, entry_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
       )
       .run(
         entry.environmentId,
         entry.actor,
         entry.action,
         entry.target,
-        JSON.stringify(entry.details ?? {}),
+        detailsJson,
+        prevHash,
+        entryHash,
         createdAt
       );
   }
 
-  async listAudit(environmentId?: string, limit = 50): Promise<AuditEntry[]> {
-    const safeLimit = Math.max(1, Math.min(200, limit));
-    const rows = (
-      environmentId
-        ? this.db
-            .prepare(
-              "SELECT id, environment_id, actor, action, target, details_json, created_at FROM audit_logs WHERE environment_id = ? ORDER BY id DESC LIMIT ?"
-            )
-            .all(environmentId, safeLimit)
-        : this.db
-            .prepare(
-              "SELECT id, environment_id, actor, action, target, details_json, created_at FROM audit_logs ORDER BY id DESC LIMIT ?"
-            )
-            .all(safeLimit)
-    ) as Array<{
+  async listAudit(
+    filterOrEnvironmentId?: string | AuditFilter,
+    limit = 50
+  ): Promise<AuditEntry[]> {
+    const filter = normalizeAuditFilter(filterOrEnvironmentId, limit);
+    const { whereSql, params } = buildAuditWhereSql(filter, false);
+    const sql = `SELECT id, environment_id, actor, action, target, details_json, prev_hash, entry_hash, created_at FROM audit_logs ${whereSql} ORDER BY id DESC LIMIT ?`;
+    const rows = this.db
+      .prepare(sql)
+      .all(...(params as Array<string | number | null>)) as Array<{
       id: number;
       environment_id: string | null;
       actor: string;
       action: string;
       target: string;
       details_json: string;
+      prev_hash: string;
+      entry_hash: string;
       created_at: string;
     }>;
 
@@ -782,7 +902,371 @@ export class SqliteStorage implements StorageAdapter {
       action: r.action,
       target: r.target,
       details: JSON.parse(r.details_json) as Record<string, unknown>,
+      prevHash: r.prev_hash ?? "",
+      entryHash: r.entry_hash ?? "",
       createdAt: r.created_at,
     }));
+  }
+
+  async verifyAuditChain(): Promise<AuditChainVerification> {
+    const rows = this.db
+      .prepare(
+        "SELECT id, environment_id, actor, action, target, details_json, prev_hash, entry_hash, created_at FROM audit_logs ORDER BY id ASC"
+      )
+      .all() as Array<{
+      id: number;
+      environment_id: string | null;
+      actor: string;
+      action: string;
+      target: string;
+      details_json: string;
+      prev_hash: string;
+      entry_hash: string;
+      created_at: string;
+    }>;
+    return verifyAuditRows(
+      rows.map((r) => ({
+        id: r.id,
+        environmentId: r.environment_id,
+        actor: r.actor,
+        action: r.action,
+        target: r.target,
+        detailsJson: r.details_json,
+        prevHash: r.prev_hash ?? "",
+        entryHash: r.entry_hash ?? "",
+        createdAt: r.created_at,
+      }))
+    );
+  }
+
+  async listWebhooks(environmentId: string): Promise<WebhookRecord[]> {
+    const list = await this.listWebhooksWithSecrets(environmentId);
+    return list.map(({ secret: _secret, ...rest }) => rest);
+  }
+
+  async listWebhooksWithSecrets(environmentId: string): Promise<CreatedWebhook[]> {
+    const rows = this.db
+      .prepare(
+        "SELECT id, environment_id, name, url, secret, events_json, enabled, created_at FROM webhooks WHERE environment_id = ? ORDER BY created_at DESC"
+      )
+      .all(environmentId) as Array<{
+      id: string;
+      environment_id: string;
+      name: string;
+      url: string;
+      secret: string;
+      events_json: string;
+      enabled: number;
+      created_at: string;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      environmentId: r.environment_id,
+      name: r.name,
+      url: r.url,
+      events: JSON.parse(r.events_json) as string[],
+      enabled: Boolean(r.enabled),
+      hasSecret: r.secret.length > 0,
+      createdAt: r.created_at,
+      secret: r.secret,
+    }));
+  }
+
+  async createWebhook(input: {
+    environmentId: string;
+    name: string;
+    url: string;
+    events?: string[];
+    secret?: string;
+    actor?: string;
+  }): Promise<CreatedWebhook> {
+    const url = validateWebhookUrl(input.url);
+    const id = randomUUID();
+    const secret =
+      input.secret && input.secret.trim().length > 0
+        ? input.secret.trim()
+        : `whsec_${randomBytes(24).toString("hex")}`;
+    const events = Array.isArray(input.events) && input.events.length > 0 ? input.events : ["*"];
+    const createdAt = new Date().toISOString();
+
+    this.db
+      .prepare(
+        "INSERT INTO webhooks (id, environment_id, name, url, secret, events_json, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)"
+      )
+      .run(id, input.environmentId, input.name, url, secret, JSON.stringify(events), createdAt);
+
+    await this.recordAudit({
+      environmentId: input.environmentId,
+      actor: input.actor ?? "admin",
+      action: "webhook.create",
+      target: id,
+      details: { name: input.name, url, events },
+    });
+
+    return {
+      id,
+      environmentId: input.environmentId,
+      name: input.name,
+      url,
+      events,
+      enabled: true,
+      hasSecret: true,
+      createdAt,
+      secret,
+    };
+  }
+
+  async deleteWebhook(
+    environmentId: string,
+    webhookId: string,
+    actor = "admin"
+  ): Promise<boolean> {
+    const res = this.db
+      .prepare("DELETE FROM webhooks WHERE id = ? AND environment_id = ?")
+      .run(webhookId, environmentId);
+    if (res.changes > 0) {
+      await this.recordAudit({
+        environmentId,
+        actor,
+        action: "webhook.delete",
+        target: webhookId,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  async recordWebhookDelivery(
+    entry: Omit<WebhookDeliveryRecord, "id" | "createdAt">
+  ): Promise<WebhookDeliveryRecord> {
+    const createdAt = new Date().toISOString();
+    const info = this.db
+      .prepare(
+        "INSERT INTO webhook_deliveries (webhook_id, event, status_code, success, attempt, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      )
+      .run(
+        entry.webhookId,
+        entry.event,
+        entry.statusCode,
+        entry.success ? 1 : 0,
+        entry.attempt,
+        entry.error,
+        createdAt
+      );
+    return {
+      id: Number(info.lastInsertRowid),
+      ...entry,
+      createdAt,
+    };
+  }
+
+  async listWebhookDeliveries(
+    webhookId: string,
+    limit = 30
+  ): Promise<WebhookDeliveryRecord[]> {
+    const safeLimit = Math.max(1, Math.min(100, limit));
+    const rows = this.db
+      .prepare(
+        "SELECT id, webhook_id, event, status_code, success, attempt, error, created_at FROM webhook_deliveries WHERE webhook_id = ? ORDER BY id DESC LIMIT ?"
+      )
+      .all(webhookId, safeLimit) as Array<{
+      id: number;
+      webhook_id: string;
+      event: string;
+      status_code: number | null;
+      success: number;
+      attempt: number;
+      error: string | null;
+      created_at: string;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      webhookId: r.webhook_id,
+      event: r.event,
+      statusCode: r.status_code,
+      success: Boolean(r.success),
+      attempt: r.attempt,
+      error: r.error,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async listScheduledChanges(environmentId: string): Promise<ScheduledChangeRecord[]> {
+    const rows = this.db
+      .prepare(
+        "SELECT id, environment_id, title, proposed_document_json, execute_at, status, created_by, created_at, executed_at, error FROM scheduled_changes WHERE environment_id = ? ORDER BY execute_at ASC"
+      )
+      .all(environmentId) as Array<{
+      id: string;
+      environment_id: string;
+      title: string;
+      proposed_document_json: string;
+      execute_at: string;
+      status: ScheduledChangeStatus;
+      created_by: string;
+      created_at: string;
+      executed_at: string | null;
+      error: string | null;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      environmentId: r.environment_id,
+      title: r.title,
+      proposedDocument: JSON.parse(r.proposed_document_json) as FlagsDocument,
+      executeAt: r.execute_at,
+      status: r.status,
+      createdBy: r.created_by,
+      createdAt: r.created_at,
+      executedAt: r.executed_at,
+      error: r.error,
+    }));
+  }
+
+  async createScheduledChange(input: {
+    environmentId: string;
+    title: string;
+    proposedDocument: FlagsDocument;
+    executeAt: string;
+    createdBy: string;
+  }): Promise<ScheduledChangeRecord> {
+    const executeMs = Date.parse(input.executeAt);
+    if (!Number.isFinite(executeMs)) {
+      throw new Error("executeAt must be a valid ISO-8601 timestamp.");
+    }
+    const executeAt = new Date(executeMs).toISOString();
+    const validated = assertValidFlagsDocument(input.proposedDocument);
+    const id = randomUUID();
+    const createdAt = new Date().toISOString();
+
+    this.db
+      .prepare(
+        "INSERT INTO scheduled_changes (id, environment_id, title, proposed_document_json, execute_at, status, created_by, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)"
+      )
+      .run(
+        id,
+        input.environmentId,
+        input.title,
+        JSON.stringify(validated),
+        executeAt,
+        input.createdBy,
+        createdAt
+      );
+
+    await this.recordAudit({
+      environmentId: input.environmentId,
+      actor: input.createdBy,
+      action: "schedule.create",
+      target: id,
+      details: { title: input.title, executeAt },
+    });
+
+    return {
+      id,
+      environmentId: input.environmentId,
+      title: input.title,
+      proposedDocument: validated,
+      executeAt,
+      status: "pending",
+      createdBy: input.createdBy,
+      createdAt,
+      executedAt: null,
+      error: null,
+    };
+  }
+
+  async cancelScheduledChange(
+    environmentId: string,
+    scheduleId: string,
+    actor = "admin"
+  ): Promise<boolean> {
+    const res = this.db
+      .prepare(
+        "UPDATE scheduled_changes SET status = 'cancelled' WHERE id = ? AND environment_id = ? AND status = 'pending'"
+      )
+      .run(scheduleId, environmentId);
+    if (res.changes > 0) {
+      await this.recordAudit({
+        environmentId,
+        actor,
+        action: "schedule.cancel",
+        target: scheduleId,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  async executeDueScheduledChanges(
+    nowIso = new Date().toISOString()
+  ): Promise<Array<{ schedule: ScheduledChangeRecord; environment?: Environment }>> {
+    const rows = this.db
+      .prepare(
+        "SELECT id, environment_id, title, proposed_document_json, execute_at, status, created_by, created_at, executed_at, error FROM scheduled_changes WHERE status = 'pending' AND execute_at <= ? ORDER BY execute_at ASC"
+      )
+      .all(nowIso) as Array<{
+      id: string;
+      environment_id: string;
+      title: string;
+      proposed_document_json: string;
+      execute_at: string;
+      status: ScheduledChangeStatus;
+      created_by: string;
+      created_at: string;
+      executed_at: string | null;
+      error: string | null;
+    }>;
+
+    const results: Array<{ schedule: ScheduledChangeRecord; environment?: Environment }> = [];
+    for (const r of rows) {
+      const executedAt = new Date().toISOString();
+      const proposed = JSON.parse(r.proposed_document_json) as FlagsDocument;
+      try {
+        const env = await this.saveEnvironmentDocument(
+          r.environment_id,
+          proposed,
+          `schedule:${r.created_by}`,
+          "schedule.execute",
+          r.id
+        );
+        this.db
+          .prepare("UPDATE scheduled_changes SET status = 'executed', executed_at = ? WHERE id = ?")
+          .run(executedAt, r.id);
+        results.push({
+          schedule: {
+            id: r.id,
+            environmentId: r.environment_id,
+            title: r.title,
+            proposedDocument: proposed,
+            executeAt: r.execute_at,
+            status: "executed",
+            createdBy: r.created_by,
+            createdAt: r.created_at,
+            executedAt,
+            error: null,
+          },
+          environment: env,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.db
+          .prepare("UPDATE scheduled_changes SET status = 'failed', executed_at = ?, error = ? WHERE id = ?")
+          .run(executedAt, msg, r.id);
+        results.push({
+          schedule: {
+            id: r.id,
+            environmentId: r.environment_id,
+            title: r.title,
+            proposedDocument: proposed,
+            executeAt: r.execute_at,
+            status: "failed",
+            createdBy: r.created_by,
+            createdAt: r.created_at,
+            executedAt,
+            error: msg,
+          },
+        });
+      }
+    }
+    return results;
   }
 }

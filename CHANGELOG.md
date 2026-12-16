@@ -2,6 +2,14 @@
 
 All notable changes to Pallattu Flags will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Rich Auditing & Protected Environments (`F19`):** Before/after diffs in `audit_logs`, SHA-256 hash chaining (`prevHash`/`entryHash`) with `GET /api/v1/admin/audit/verify`, multi-field filtering (`actor`, `action`, `target`, date range, cursor), CSV & NDJSON export, per-environment `requireApproval` protection locks (`409 APPROVAL_REQUIRED`), and 4-eyes non-self-approval enforcement (`403`).
+- **Signed Outbound Webhooks (`F20`):** `WebhookDispatcher` delivering HMAC-SHA256 signed JSON events (`X-Pallattu-Signature`) with 3-attempt retries, delivery history logs, test pings, and Admin Console controls.
+- **Automatic SDK Telemetry Batching (`F21`):** Opt-in batched evaluation telemetry uploads to `POST /api/v1/sync/telemetry` with failure requeuing in `@pallattu/flags`, Java `pallattu-flags-core`, and `pallattu-flags-spring-boot-starter`.
+- **Flag Prerequisites, Scheduled Changes & Environment Promotion (`F22`):** Cross-SDK `prerequisites` validation/cycle detection/evaluation in TypeScript & Java 17 (with golden conformance cases), timed scheduled flag changes with background & manual due execution, and multi-environment flag promotion (automatically opening Change Requests for protected environments).
+
 ## [0.1.0] - 2026-12-16
 
 Initial open-source release of the Pallattu Flags self-hosted OpenFeature platform.
@@ -15,7 +23,7 @@ Initial open-source release of the Pallattu Flags self-hosted OpenFeature platfo
 - Java 17+ modules (`dev.pallattu`): Zero-dependency `pallattu-flags-core`, `pallattu-flags-openfeature`, and `pallattu-flags-spring-boot-starter` (`@FeatureGate`, Actuator health indicator, Micrometer metrics, and Spring Security context resolution).
 
 ### Control Plane, Console & Deployment
-- Self-hosted Node 22 control plane (`@pallattu/flags-server`) supporting SQLite (`node:sqlite` WAL) and PostgreSQL (`LISTEN/NOTIFY`), hashed server/client API keys, Prometheus `/metrics`, webhook delivery, and atomic CDN snapshot publishing.
+- Self-hosted Node 22 control plane (`@pallattu/flags-server`) supporting SQLite (`node:sqlite` WAL) and PostgreSQL (`LISTEN/NOTIFY`), hashed server/client API keys, Prometheus `/metrics`, and atomic CDN snapshot publishing.
 - Enterprise governance features: pure Node 22 crypto OIDC/JWT SSO (`HS256`, `RS256`, `ES256` with OIDC discovery and JWKS caching), environment revision history with rollback, change request proposals with diffs and approvals, and evaluation telemetry with stale-flag detection.
 - Accessible Admin Web Console (`@pallattu/flags-ui`) with visual rule and percentage rollout builder and Governance panel.
 - Cloud-agnostic deployment kit (`deploy/`) with multi-stage Dockerfile, Docker Compose, Helm chart, AWS ECS Fargate Terraform starter, and Google Cloud Run Terraform starter.

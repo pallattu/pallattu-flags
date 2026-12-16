@@ -2,15 +2,21 @@ import type { FlagsDocument } from "@pallattu/flags";
 import type {
   ApiKeyRecord,
   ApiKeyType,
+  AuditChainVerification,
   AuditEntry,
+  AuditFilter,
   ChangeRequestRecord,
   ChangeRequestStatus,
   CreatedApiKey,
+  CreatedWebhook,
   Environment,
   FlagTelemetrySummary,
   Project,
   RevisionRecord,
+  ScheduledChangeRecord,
   TelemetryBatchItem,
+  WebhookDeliveryRecord,
+  WebhookRecord,
 } from "../types.js";
 
 export type ChangeNotificationHandler = (environmentId: string, revision: string) => void;
@@ -32,7 +38,13 @@ export interface StorageAdapter {
     projectId: string;
     key: string;
     name: string;
+    requireApproval?: boolean;
   }): Promise<Environment>;
+  updateEnvironmentSettings(
+    environmentId: string,
+    settings: { requireApproval: boolean },
+    actor?: string
+  ): Promise<Environment>;
 
   saveEnvironmentDocument(
     environmentId: string,
@@ -79,7 +91,37 @@ export interface StorageAdapter {
     target: string;
     details?: Record<string, unknown>;
   }): Promise<void>;
-  listAudit(environmentId?: string, limit?: number): Promise<AuditEntry[]>;
+  listAudit(filterOrEnvironmentId?: string | AuditFilter, limit?: number): Promise<AuditEntry[]>;
+  verifyAuditChain(): Promise<AuditChainVerification>;
+
+  listWebhooks(environmentId: string): Promise<WebhookRecord[]>;
+  listWebhooksWithSecrets(environmentId: string): Promise<CreatedWebhook[]>;
+  createWebhook(input: {
+    environmentId: string;
+    name: string;
+    url: string;
+    events?: string[];
+    secret?: string;
+    actor?: string;
+  }): Promise<CreatedWebhook>;
+  deleteWebhook(environmentId: string, webhookId: string, actor?: string): Promise<boolean>;
+  recordWebhookDelivery(
+    entry: Omit<WebhookDeliveryRecord, "id" | "createdAt">
+  ): Promise<WebhookDeliveryRecord>;
+  listWebhookDeliveries(webhookId: string, limit?: number): Promise<WebhookDeliveryRecord[]>;
+
+  listScheduledChanges(environmentId: string): Promise<ScheduledChangeRecord[]>;
+  createScheduledChange(input: {
+    environmentId: string;
+    title: string;
+    proposedDocument: FlagsDocument;
+    executeAt: string;
+    createdBy: string;
+  }): Promise<ScheduledChangeRecord>;
+  cancelScheduledChange(environmentId: string, scheduleId: string, actor?: string): Promise<boolean>;
+  executeDueScheduledChanges(
+    nowIso?: string
+  ): Promise<Array<{ schedule: ScheduledChangeRecord; environment?: Environment }>>;
 
   subscribeChanges?(handler: ChangeNotificationHandler): Promise<() => Promise<void>>;
 }

@@ -13,6 +13,7 @@ import {
 
 const api = new AdminApiClient();
 let currentEnv: UiEnvironment | null = null;
+let projectEnvs: UiEnvironment[] = [];
 let editingFlagKey: string | null = null;
 let editingSegmentKey: string | null = null;
 let visualFlag: VisualFlagState = deserializeVisualFlag();
@@ -489,11 +490,22 @@ function openSegmentDialog(key?: string, existing?: UiSegment): void {
   dialog.showModal();
 }
 
+function currentAuditFilter(): { actor?: string; action?: string; target?: string } {
+  const actor = (document.getElementById("audit-actor-filter") as HTMLInputElement | null)?.value.trim();
+  const action = (document.getElementById("audit-action-filter") as HTMLInputElement | null)?.value.trim();
+  const target = (document.getElementById("audit-target-filter") as HTMLInputElement | null)?.value.trim();
+  return {
+    actor: actor || undefined,
+    action: action || undefined,
+    target: target || undefined,
+  };
+}
+
 async function loadKeysAndAudit(): Promise<void> {
   if (!currentEnv) return;
   const [keys, audit] = await Promise.all([
     api.listKeys(currentEnv.id),
-    api.listAudit(currentEnv.id),
+    api.listAudit(currentEnv.id, currentAuditFilter()),
   ]);
 
   const keysBody = document.getElementById("keys-tbody");
@@ -547,10 +559,35 @@ async function loadKeysAndAudit(): Promise<void> {
 async function loadGovernance(): Promise<void> {
   if (!currentEnv) return;
   const envId = currentEnv.id;
-  const [crs, revisions, telemetry] = await Promise.all([
+
+  const protectToggle = document.getElementById("env-require-approval-toggle") as HTMLInputElement | null;
+  if (protectToggle) {
+    protectToggle.checked = Boolean(currentEnv.requireApproval);
+  }
+
+  const promoteSelect = document.getElementById("promote-target-select") as HTMLSelectElement | null;
+  if (promoteSelect) {
+    const prevTarget = promoteSelect.value;
+    const candidates = projectEnvs.filter((e) => e.id !== envId);
+    promoteSelect.replaceChildren(
+      ...candidates.map((e) => {
+        const opt = document.createElement("option");
+        opt.value = e.id;
+        opt.textContent = `${e.name} (${e.key})`;
+        return opt;
+      })
+    );
+    if (prevTarget && candidates.some((e) => e.id === prevTarget)) {
+      promoteSelect.value = prevTarget;
+    }
+  }
+
+  const [crs, revisions, telemetry, schedules, webhooks] = await Promise.all([
     api.listChangeRequests(envId),
     api.listRevisions(envId),
     api.getTelemetry(envId),
+    api.listSchedules(envId),
+    api.listWebhooks(envId),
   ]);
 
   const crBody = document.getElementById("cr-tbody");
@@ -649,6 +686,82 @@ async function loadGovernance(): Promise<void> {
     });
     telBody.replaceChildren(...rows);
   }
+
+  const schedBody = document.getElementById("schedules-tbody");
+  if (schedBody) {
+    const rows = schedules.map((s) => {
+      const tr = document.createElement("tr");
+      tr.append(
+        el("th", s.title),
+        el("td", s.executeAt),
+        el("td", s.status),
+        el("td", s.createdBy)
+      );
+      const td = el("td", undefined, "actions-cell");
+      if (s.status === "pending") {
+        const cancelBtn = el("button", "Cancel", "btn small danger");
+        cancelBtn.type = "button";
+        cancelBtn.addEventListener("click", () => {
+          void (async () => {
+            try {
+              await api.cancelSchedule(envId, s.id);
+              await loadKeysAndAudit();
+              setStatus(`Cancelled scheduled change "${s.title}".`);
+            } catch (err) {
+              setStatus(err instanceof Error ? err.message : String(err), true);
+            }
+          })();
+        });
+        td.append(cancelBtn);
+      }
+      tr.append(td);
+      return tr;
+    });
+    schedBody.replaceChildren(...rows);
+  }
+
+  const whBody = document.getElementById("webhooks-tbody");
+  if (whBody) {
+    const rows = webhooks.map((wh) => {
+      const tr = document.createElement("tr");
+      tr.append(
+        el("th", wh.name),
+        el("td", wh.url),
+        el("td", wh.events.join(", "))
+      );
+      const td = el("td", undefined, "actions-cell");
+      const testBtn = el("button", "Test", "btn small");
+      testBtn.type = "button";
+      testBtn.addEventListener("click", () => {
+        void (async () => {
+          try {
+            const delivery = await api.testWebhook(envId, wh.id);
+            setStatus(
+              delivery.success
+                ? `Webhook "${wh.name}" test succeeded (${delivery.statusCode}).`
+                : `Webhook "${wh.name}" test failed (${delivery.error ?? delivery.statusCode}).`,
+              !delivery.success
+            );
+          } catch (err) {
+            setStatus(err instanceof Error ? err.message : String(err), true);
+          }
+        })();
+      });
+      const delBtn = el("button", "Delete", "btn small danger");
+      delBtn.type = "button";
+      delBtn.addEventListener("click", () => {
+        askConfirm(`Delete webhook "${wh.name}"?`, async () => {
+          await api.deleteWebhook(envId, wh.id);
+          await loadKeysAndAudit();
+          setStatus(`Deleted webhook "${wh.name}".`);
+        });
+      });
+      td.append(testBtn, delBtn);
+      tr.append(td);
+      return tr;
+    });
+    whBody.replaceChildren(...rows);
+  }
 }
 
 async function selectEnvironment(envId: string): Promise<void> {
@@ -689,6 +802,7 @@ async function refreshAll(): Promise<void> {
     }
 
     const envs = await api.listEnvironments(projectSelect.value);
+    projectEnvs = envs;
     const envSelect = document.getElementById("env-select") as HTMLSelectElement;
     const prevEnvId = envSelect.value;
     envSelect.replaceChildren(
@@ -916,6 +1030,137 @@ function wireEvents(): void {
         titleInput.value = "";
         await loadKeysAndAudit();
         setStatus(`Submitted change request "${cr.title}".`);
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : String(err), true);
+      }
+    })();
+  });
+
+  document.getElementById("env-require-approval-toggle")?.addEventListener("change", (e) => {
+    if (!currentEnv) return;
+    const checked = (e.currentTarget as HTMLInputElement).checked;
+    void (async () => {
+      try {
+        currentEnv = await api.updateEnvironmentSettings(currentEnv!.id, checked);
+        await refreshAll();
+        setStatus(
+          checked
+            ? `Enabled change request protection for "${currentEnv.name}".`
+            : `Disabled change request protection for "${currentEnv.name}".`
+        );
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : String(err), true);
+      }
+    })();
+  });
+
+  document.getElementById("promote-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!currentEnv) return;
+    const targetId = (document.getElementById("promote-target-select") as HTMLSelectElement).value;
+    if (!targetId) return;
+    void (async () => {
+      try {
+        const res = await api.promoteEnvironment(currentEnv!.id, targetId);
+        await loadKeysAndAudit();
+        setStatus(
+          res.mode === "change_request"
+            ? "Created promotion change request in protected target environment."
+            : "Promoted flags to target environment."
+        );
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : String(err), true);
+      }
+    })();
+  });
+
+  document.getElementById("create-schedule-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!currentEnv) return;
+    void (async () => {
+      try {
+        const titleEl = document.getElementById("schedule-title-input") as HTMLInputElement;
+        const atEl = document.getElementById("schedule-at-input") as HTMLInputElement;
+        const jsonEditor = document.getElementById("doc-json-editor") as HTMLTextAreaElement;
+        const doc = JSON.parse(jsonEditor.value);
+        const created = await api.createSchedule(
+          currentEnv!.id,
+          titleEl.value.trim(),
+          atEl.value.trim(),
+          doc
+        );
+        titleEl.value = "";
+        await loadKeysAndAudit();
+        setStatus(`Scheduled change "${created.title}" for ${created.executeAt}.`);
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : String(err), true);
+      }
+    })();
+  });
+
+  document.getElementById("create-webhook-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!currentEnv) return;
+    void (async () => {
+      try {
+        const nameEl = document.getElementById("webhook-name-input") as HTMLInputElement;
+        const urlEl = document.getElementById("webhook-url-input") as HTMLInputElement;
+        const created = await api.createWebhook(
+          currentEnv!.id,
+          nameEl.value.trim(),
+          urlEl.value.trim()
+        );
+        const box = document.getElementById("webhook-secret-box");
+        const valEl = document.getElementById("webhook-secret-value");
+        if (box && valEl && created.secret) {
+          valEl.textContent = created.secret;
+          box.hidden = false;
+        }
+        nameEl.value = "";
+        urlEl.value = "";
+        await loadKeysAndAudit();
+        setStatus(`Added webhook "${created.name}".`);
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : String(err), true);
+      }
+    })();
+  });
+
+  document.getElementById("audit-filter-btn")?.addEventListener("click", () => {
+    void loadKeysAndAudit();
+  });
+
+  document.getElementById("audit-verify-btn")?.addEventListener("click", () => {
+    void (async () => {
+      try {
+        const res = await api.verifyAudit();
+        const statusEl = document.getElementById("audit-verify-status");
+        if (statusEl) {
+          statusEl.hidden = false;
+          statusEl.textContent = res.valid
+            ? `Audit hash chain verified (${res.checked} entries intact).`
+            : `Audit chain broken at entry #${res.brokenAtId ?? "?"}.`;
+          statusEl.classList.toggle("error", !res.valid);
+        }
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : String(err), true);
+      }
+    })();
+  });
+
+  document.getElementById("audit-export-csv-btn")?.addEventListener("click", () => {
+    if (!currentEnv) return;
+    void (async () => {
+      try {
+        const csv = await api.exportAuditCsv(currentEnv!.id, currentAuditFilter());
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `audit-${currentEnv!.key}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setStatus("Exported audit log CSV.");
       } catch (err) {
         setStatus(err instanceof Error ? err.message : String(err), true);
       }

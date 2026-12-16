@@ -18,6 +18,7 @@ import {
 import { OidcVerifier } from "./auth/oidc.js";
 import { MetricsRegistry } from "./metrics.js";
 import { EnvironmentChangeBus } from "./pubsub.js";
+import { formatAuditCsv } from "./storage/helpers.js";
 import type { StorageAdapter } from "./storage/interface.js";
 import type {
   AdminRole,
@@ -27,6 +28,7 @@ import type {
   ServerConfig,
   TelemetryBatchItem,
 } from "./types.js";
+import { WebhookDispatcher } from "./webhooks.js";
 
 const ROLE_RANK: Record<AdminRole, number> = {
   viewer: 1,
@@ -145,8 +147,21 @@ export function createServerApp(
       "Access-Control-Allow-Headers",
       "Authorization, Content-Type, If-None-Match, X-API-Key"
     );
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader("Access-Control-Expose-Headers", "ETag");
+  };
+
+  const webhooks = new WebhookDispatcher(storage, config.webhookRetryDelayMs ?? 500);
+
+  const ensureDirectMutationAllowed = (env: Environment, res: ServerResponse): boolean => {
+    if (env.requireApproval) {
+      sendJson(res, 409, {
+        error: "Environment requires change request approval.",
+        code: "APPROVAL_REQUIRED",
+      });
+      return false;
+    }
+    return true;
   };
 
   const tokenMap = new Map<string, AdminRole>();
@@ -183,10 +198,54 @@ export function createServerApp(
     renameSync(shaTmp, shaTarget);
   };
 
-  const publishEnvironment = (env: Environment): void => {
+  const publishEnvironment = (
+    env: Environment,
+    webhookEvent?: { event: string; payload: Record<string, unknown> }
+  ): void => {
     bus.publish(env);
     writeSnapshot(env);
+    if (webhookEvent) {
+      void webhooks.dispatch(env.id, webhookEvent.event, {
+        revision: env.revision,
+        ...webhookEvent.payload,
+      });
+    }
   };
+
+  let runningSchedules = false;
+  const runDueSchedules = async (nowIso?: string) => {
+    if (runningSchedules) {
+      return [];
+    }
+    runningSchedules = true;
+    try {
+      const executed = await storage.executeDueScheduledChanges(nowIso);
+      for (const item of executed) {
+        if (item.environment) {
+          publishEnvironment(item.environment, {
+            event: "schedule.executed",
+            payload: { scheduleId: item.schedule.id, title: item.schedule.title },
+          });
+        }
+      }
+      return executed;
+    } finally {
+      runningSchedules = false;
+    }
+  };
+
+  const scheduleIntervalMs = config.schedulePollIntervalMs ?? 5000;
+  let scheduleTimer: ReturnType<typeof setInterval> | null = null;
+  if (scheduleIntervalMs > 0) {
+    scheduleTimer = setInterval(() => {
+      void runDueSchedules().catch(() => {
+        // Periodic schedule checks should not crash the process.
+      });
+    }, scheduleIntervalMs);
+    if (typeof scheduleTimer === "object" && "unref" in scheduleTimer) {
+      scheduleTimer.unref();
+    }
+  }
 
   const requireAdminRole = async (
     req: IncomingMessage,
@@ -536,6 +595,27 @@ export function createServerApp(
           }
         }
 
+        const envSettingsMatch = /^\/api\/v1\/admin\/environments\/([^/]+)\/settings$/.exec(
+          pathname
+        );
+        if (method === "PATCH" && envSettingsMatch) {
+          const auth = await requireAdminRole(req, res, "admin");
+          if (!auth) return;
+          const envId = decodeURIComponent(envSettingsMatch[1]);
+          const body = (await readJsonBody(req)) as { requireApproval?: unknown };
+          if (typeof body.requireApproval !== "boolean") {
+            sendJson(res, 400, { error: "requireApproval boolean is required." });
+            return;
+          }
+          const updated = await storage.updateEnvironmentSettings(
+            envId,
+            { requireApproval: body.requireApproval },
+            auth.actor
+          );
+          sendJson(res, 200, { environment: updated });
+          return;
+        }
+
         const envDocMatch = /^\/api\/v1\/admin\/environments\/([^/]+)\/document$/.exec(
           pathname
         );
@@ -554,6 +634,12 @@ export function createServerApp(
           if (method === "PUT") {
             const auth = await requireAdminRole(req, res, "admin");
             if (!auth) return;
+            const existing = await storage.getEnvironment(envId);
+            if (!existing) {
+              sendJson(res, 404, { error: "Environment not found." });
+              return;
+            }
+            if (!ensureDirectMutationAllowed(existing, res)) return;
             const body = (await readJsonBody(req)) as FlagsDocument;
             const validation = validateFlagsDocument(body);
             if (!validation.valid) {
@@ -570,7 +656,10 @@ export function createServerApp(
               "document.replace",
               envId
             );
-            publishEnvironment(updated);
+            publishEnvironment(updated, {
+              event: "document.updated",
+              payload: { actor: auth.actor },
+            });
             sendJson(res, 200, { environment: updated });
             return;
           }
@@ -587,6 +676,9 @@ export function createServerApp(
           if (!env) {
             sendJson(res, 404, { error: "Environment not found." });
             return;
+          }
+          if (method === "PUT" || method === "DELETE") {
+            if (!ensureDirectMutationAllowed(env, res)) return;
           }
 
           if (method === "PUT") {
@@ -613,7 +705,10 @@ export function createServerApp(
               "flag.upsert",
               flagKey
             );
-            publishEnvironment(updated);
+            publishEnvironment(updated, {
+              event: "flag.upserted",
+              payload: { flagKey, actor: auth.actor },
+            });
             sendJson(res, 200, { environment: updated });
             return;
           }
@@ -632,7 +727,10 @@ export function createServerApp(
               "flag.delete",
               flagKey
             );
-            publishEnvironment(updated);
+            publishEnvironment(updated, {
+              event: "flag.deleted",
+              payload: { flagKey, actor: auth.actor },
+            });
             sendJson(res, 200, { environment: updated });
             return;
           }
@@ -649,6 +747,9 @@ export function createServerApp(
           if (!env) {
             sendJson(res, 404, { error: "Environment not found." });
             return;
+          }
+          if (method === "PUT" || method === "DELETE") {
+            if (!ensureDirectMutationAllowed(env, res)) return;
           }
 
           if (method === "PUT") {
@@ -675,7 +776,10 @@ export function createServerApp(
               "segment.upsert",
               segKey
             );
-            publishEnvironment(updated);
+            publishEnvironment(updated, {
+              event: "segment.upserted",
+              payload: { segmentKey: segKey, actor: auth.actor },
+            });
             sendJson(res, 200, { environment: updated });
             return;
           }
@@ -702,7 +806,10 @@ export function createServerApp(
               "segment.delete",
               segKey
             );
-            publishEnvironment(updated);
+            publishEnvironment(updated, {
+              event: "segment.deleted",
+              payload: { segmentKey: segKey, actor: auth.actor },
+            });
             sendJson(res, 200, { environment: updated });
             return;
           }
@@ -788,6 +895,12 @@ export function createServerApp(
           const auth = await requireAdminRole(req, res, "admin");
           if (!auth) return;
           const envId = decodeURIComponent(rollbackMatch[1]);
+          const existing = await storage.getEnvironment(envId);
+          if (!existing) {
+            sendJson(res, 404, { error: "Environment not found." });
+            return;
+          }
+          if (!ensureDirectMutationAllowed(existing, res)) return;
           const body = (await readJsonBody(req)) as { revision?: string };
           if (!body.revision) {
             sendJson(res, 400, { error: "revision is required." });
@@ -805,7 +918,10 @@ export function createServerApp(
             "document.rollback",
             body.revision
           );
-          publishEnvironment(updated);
+          publishEnvironment(updated, {
+            event: "environment.rolled_back",
+            payload: { targetRevision: body.revision, actor: auth.actor },
+          });
           sendJson(res, 200, { environment: updated });
           return;
         }
@@ -844,6 +960,11 @@ export function createServerApp(
               proposedDocument: body.document,
               createdBy: auth.actor,
             });
+            void webhooks.dispatch(envId, "change_request.created", {
+              changeRequestId: cr.id,
+              title: cr.title,
+              createdBy: cr.createdBy,
+            });
             sendJson(res, 201, { changeRequest: cr });
             return;
           }
@@ -859,16 +980,268 @@ export function createServerApp(
           const envId = decodeURIComponent(crReviewMatch[1]);
           const crId = decodeURIComponent(crReviewMatch[2]);
           const decision = crReviewMatch[3] === "approve" ? "approved" : "rejected";
-          const result = await storage.reviewChangeRequest({
-            environmentId: envId,
-            changeRequestId: crId,
-            decision,
-            reviewedBy: auth.actor,
-          });
-          if (result.environment) {
-            publishEnvironment(result.environment);
+          try {
+            const result = await storage.reviewChangeRequest({
+              environmentId: envId,
+              changeRequestId: crId,
+              decision,
+              reviewedBy: auth.actor,
+            });
+            if (result.environment) {
+              publishEnvironment(result.environment, {
+                event: "change_request.approved",
+                payload: { changeRequestId: crId, reviewedBy: auth.actor },
+              });
+            } else {
+              void webhooks.dispatch(envId, "change_request.rejected", {
+                changeRequestId: crId,
+                reviewedBy: auth.actor,
+              });
+            }
+            sendJson(res, 200, result);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (msg.includes("4-eyes")) {
+              sendJson(res, 403, { error: msg, code: "SELF_APPROVAL_FORBIDDEN" });
+              return;
+            }
+            throw err;
           }
-          sendJson(res, 200, result);
+          return;
+        }
+
+        const webhooksListMatch =
+          /^\/api\/v1\/admin\/environments\/([^/]+)\/webhooks$/.exec(pathname);
+        if (webhooksListMatch) {
+          const envId = decodeURIComponent(webhooksListMatch[1]);
+          if (method === "GET") {
+            if (!(await requireAdminRole(req, res, "viewer"))) return;
+            sendJson(res, 200, { webhooks: await storage.listWebhooks(envId) });
+            return;
+          }
+          if (method === "POST") {
+            const auth = await requireAdminRole(req, res, "admin");
+            if (!auth) return;
+            const body = (await readJsonBody(req)) as {
+              name?: string;
+              url?: string;
+              events?: string[];
+              secret?: string;
+            };
+            if (!body.name || !body.url) {
+              sendJson(res, 400, { error: "Webhook name and url are required." });
+              return;
+            }
+            const webhook = await storage.createWebhook({
+              environmentId: envId,
+              name: body.name,
+              url: body.url,
+              events: body.events,
+              secret: body.secret,
+              actor: auth.actor,
+            });
+            sendJson(res, 201, { webhook });
+            return;
+          }
+        }
+
+        const webhookDeleteMatch =
+          /^\/api\/v1\/admin\/environments\/([^/]+)\/webhooks\/([^/]+)$/.exec(pathname);
+        if (method === "DELETE" && webhookDeleteMatch) {
+          const auth = await requireAdminRole(req, res, "admin");
+          if (!auth) return;
+          const envId = decodeURIComponent(webhookDeleteMatch[1]);
+          const webhookId = decodeURIComponent(webhookDeleteMatch[2]);
+          const deleted = await storage.deleteWebhook(envId, webhookId, auth.actor);
+          sendJson(
+            res,
+            deleted ? 200 : 404,
+            deleted ? { deleted: true } : { error: "Webhook not found." }
+          );
+          return;
+        }
+
+        const webhookTestMatch =
+          /^\/api\/v1\/admin\/environments\/([^/]+)\/webhooks\/([^/]+)\/test$/.exec(pathname);
+        if (method === "POST" && webhookTestMatch) {
+          if (!(await requireAdminRole(req, res, "editor"))) return;
+          const envId = decodeURIComponent(webhookTestMatch[1]);
+          const webhookId = decodeURIComponent(webhookTestMatch[2]);
+          const delivery = await webhooks.sendTest(envId, webhookId);
+          sendJson(res, 200, { delivery });
+          return;
+        }
+
+        const webhookDeliveriesMatch =
+          /^\/api\/v1\/admin\/environments\/([^/]+)\/webhooks\/([^/]+)\/deliveries$/.exec(
+            pathname
+          );
+        if (method === "GET" && webhookDeliveriesMatch) {
+          if (!(await requireAdminRole(req, res, "viewer"))) return;
+          const webhookId = decodeURIComponent(webhookDeliveriesMatch[2]);
+          const limit = Number(url.searchParams.get("limit") ?? "30");
+          sendJson(res, 200, {
+            deliveries: await storage.listWebhookDeliveries(
+              webhookId,
+              Number.isFinite(limit) ? limit : 30
+            ),
+          });
+          return;
+        }
+
+        const schedulesRunDueMatch =
+          /^\/api\/v1\/admin\/environments\/([^/]+)\/schedules\/run-due$/.exec(pathname);
+        if (method === "POST" && schedulesRunDueMatch) {
+          if (!(await requireAdminRole(req, res, "admin"))) return;
+          const body = (await readJsonBody(req)) as { now?: string };
+          const executed = await runDueSchedules(body.now);
+          sendJson(res, 200, { executed });
+          return;
+        }
+
+        const schedulesMatch =
+          /^\/api\/v1\/admin\/environments\/([^/]+)\/schedules$/.exec(pathname);
+        if (schedulesMatch) {
+          const envId = decodeURIComponent(schedulesMatch[1]);
+          if (method === "GET") {
+            if (!(await requireAdminRole(req, res, "viewer"))) return;
+            sendJson(res, 200, { schedules: await storage.listScheduledChanges(envId) });
+            return;
+          }
+          if (method === "POST") {
+            const auth = await requireAdminRole(req, res, "editor");
+            if (!auth) return;
+            const body = (await readJsonBody(req)) as {
+              title?: string;
+              document?: FlagsDocument;
+              proposedDocument?: FlagsDocument;
+              executeAt?: string;
+            };
+            const doc = body.proposedDocument ?? body.document;
+            if (!body.title || !doc || !body.executeAt) {
+              sendJson(res, 400, { error: "title, document, and executeAt are required." });
+              return;
+            }
+            const validation = validateFlagsDocument(doc);
+            if (!validation.valid) {
+              sendJson(res, 400, {
+                error: "Invalid FlagsDocument.",
+                issues: validation.issues,
+              });
+              return;
+            }
+            const schedule = await storage.createScheduledChange({
+              environmentId: envId,
+              title: body.title,
+              proposedDocument: doc,
+              executeAt: body.executeAt,
+              createdBy: auth.actor,
+            });
+            sendJson(res, 201, { schedule });
+            return;
+          }
+        }
+
+        const scheduleDeleteMatch =
+          /^\/api\/v1\/admin\/environments\/([^/]+)\/schedules\/([^/]+)$/.exec(pathname);
+        if (method === "DELETE" && scheduleDeleteMatch) {
+          const auth = await requireAdminRole(req, res, "editor");
+          if (!auth) return;
+          const envId = decodeURIComponent(scheduleDeleteMatch[1]);
+          const scheduleId = decodeURIComponent(scheduleDeleteMatch[2]);
+          const cancelled = await storage.cancelScheduledChange(envId, scheduleId, auth.actor);
+          sendJson(
+            res,
+            cancelled ? 200 : 404,
+            cancelled ? { cancelled: true } : { error: "Pending schedule not found." }
+          );
+          return;
+        }
+
+        const promoteMatch =
+          /^\/api\/v1\/admin\/environments\/([^/]+)\/promote$/.exec(pathname);
+        if (method === "POST" && promoteMatch) {
+          const auth = await requireAdminRole(req, res, "editor");
+          if (!auth) return;
+          const sourceEnvId = decodeURIComponent(promoteMatch[1]);
+          const body = (await readJsonBody(req)) as {
+            targetEnvironmentId?: string;
+            flagKeys?: string[];
+            title?: string;
+          };
+          if (!body.targetEnvironmentId) {
+            sendJson(res, 400, { error: "targetEnvironmentId is required." });
+            return;
+          }
+          const sourceEnv = await storage.getEnvironment(sourceEnvId);
+          const targetEnv = await storage.getEnvironment(body.targetEnvironmentId);
+          if (!sourceEnv || !targetEnv) {
+            sendJson(res, 404, { error: "Source or target environment not found." });
+            return;
+          }
+          const keys =
+            Array.isArray(body.flagKeys) && body.flagKeys.length > 0
+              ? body.flagKeys
+              : Object.keys(sourceEnv.document.flags);
+          const nextFlags: Record<string, FlagDefinition> = { ...targetEnv.document.flags };
+          const nextSegments: Record<string, Segment> = { ...(targetEnv.document.segments ?? {}) };
+          for (const key of keys) {
+            const srcFlag = sourceEnv.document.flags[key];
+            if (!srcFlag) {
+              sendJson(res, 400, { error: `Flag "${key}" not found in source environment.` });
+              return;
+            }
+            nextFlags[key] = srcFlag;
+            for (const rule of srcFlag.rules ?? []) {
+              for (const segName of rule.segments ?? []) {
+                const seg = sourceEnv.document.segments?.[segName];
+                if (seg) {
+                  nextSegments[segName] = seg;
+                }
+              }
+            }
+          }
+          const proposedDoc: FlagsDocument = {
+            ...targetEnv.document,
+            segments: nextSegments,
+            flags: nextFlags,
+          };
+          const validation = validateFlagsDocument(proposedDoc);
+          if (!validation.valid) {
+            sendJson(res, 400, {
+              error: "Promoted document failed validation.",
+              issues: validation.issues,
+            });
+            return;
+          }
+          if (targetEnv.requireApproval) {
+            const cr = await storage.createChangeRequest({
+              environmentId: targetEnv.id,
+              title: body.title || `Promote ${keys.length} flag(s) from ${sourceEnv.key}`,
+              proposedDocument: proposedDoc,
+              createdBy: auth.actor,
+            });
+            void webhooks.dispatch(targetEnv.id, "change_request.created", {
+              changeRequestId: cr.id,
+              title: cr.title,
+              sourceEnvironmentId: sourceEnv.id,
+              createdBy: cr.createdBy,
+            });
+            sendJson(res, 201, { mode: "change_request", changeRequest: cr });
+            return;
+          }
+          const updated = await storage.saveEnvironmentDocument(
+            targetEnv.id,
+            proposedDoc,
+            auth.actor,
+            "environment.promoted",
+            sourceEnv.id
+          );
+          publishEnvironment(updated, {
+            event: "environment.promoted",
+            payload: { sourceEnvironmentId: sourceEnv.id, flagKeys: keys, actor: auth.actor },
+          });
+          sendJson(res, 200, { mode: "applied", environment: updated });
           return;
         }
 
@@ -887,13 +1260,45 @@ export function createServerApp(
           return;
         }
 
+        if (method === "GET" && pathname === "/api/v1/admin/audit/verify") {
+          if (!(await requireAdminRole(req, res, "viewer"))) return;
+          sendJson(res, 200, await storage.verifyAuditChain());
+          return;
+        }
+
         if (method === "GET" && pathname === "/api/v1/admin/audit") {
           if (!(await requireAdminRole(req, res, "viewer"))) return;
-          const envId = url.searchParams.get("environmentId") ?? undefined;
-          const limit = Number(url.searchParams.get("limit") ?? "50");
-          sendJson(res, 200, {
-            entries: await storage.listAudit(envId, Number.isFinite(limit) ? limit : 50),
+          const limitNum = Number(url.searchParams.get("limit") ?? "50");
+          const beforeIdRaw = url.searchParams.get("beforeId");
+          const beforeIdNum = beforeIdRaw ? Number(beforeIdRaw) : undefined;
+          const entries = await storage.listAudit({
+            environmentId: url.searchParams.get("environmentId") ?? undefined,
+            actor: url.searchParams.get("actor") ?? undefined,
+            action: url.searchParams.get("action") ?? undefined,
+            target: url.searchParams.get("target") ?? undefined,
+            from: url.searchParams.get("from") ?? undefined,
+            to: url.searchParams.get("to") ?? undefined,
+            beforeId:
+              beforeIdNum !== undefined && Number.isFinite(beforeIdNum)
+                ? beforeIdNum
+                : undefined,
+            limit: Number.isFinite(limitNum) ? limitNum : 50,
           });
+          const format = url.searchParams.get("format") ?? "json";
+          if (format === "csv") {
+            res.writeHead(200, {
+              "Content-Type": "text/csv; charset=utf-8",
+              "Content-Disposition": 'attachment; filename="audit-log.csv"',
+            });
+            res.end(formatAuditCsv(entries));
+            return;
+          }
+          if (format === "ndjson") {
+            res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
+            res.end(entries.map((e) => JSON.stringify(e)).join("\n") + (entries.length ? "\n" : ""));
+            return;
+          }
+          sendJson(res, 200, { entries });
           return;
         }
       }
@@ -936,6 +1341,10 @@ export function createServerApp(
       });
     },
     async close() {
+      if (scheduleTimer !== null) {
+        clearInterval(scheduleTimer);
+        scheduleTimer = null;
+      }
       bus.close();
       if (unsubscribeStorage) {
         await unsubscribeStorage();

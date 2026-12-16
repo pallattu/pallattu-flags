@@ -315,13 +315,13 @@ function resolveVariant<T>(
   );
 }
 
-/** Evaluates a single flag against a FlagsDocument v1 snapshot. */
-export function evaluateFlag<T>(
+function evaluateFlagInternal<T>(
   document: FlagsDocument,
   flagKey: string,
   expectedType: FlagType,
   defaultValue: T,
-  context?: EvaluationContext
+  context: EvaluationContext | undefined,
+  visited: Set<string>
 ): EvaluationDetails<T> {
   const flag = Object.prototype.hasOwnProperty.call(document.flags, flagKey)
     ? document.flags[flagKey]
@@ -362,6 +362,81 @@ export function evaluateFlag<T>(
     );
   }
 
+  const prerequisites = flag.prerequisites ?? [];
+  if (prerequisites.length > 0) {
+    const nextVisited = new Set(visited);
+    nextVisited.add(flagKey);
+
+    for (const prereq of prerequisites) {
+      if (nextVisited.has(prereq.flagKey)) {
+        return attachMetadata(
+          {
+            flagKey,
+            value: defaultValue,
+            reason: "ERROR",
+            errorCode: "PARSE_ERROR",
+            errorMessage: `Prerequisite cycle detected at "${prereq.flagKey}".`,
+          },
+          flag.metadata
+        );
+      }
+
+      const prereqFlag = Object.prototype.hasOwnProperty.call(document.flags, prereq.flagKey)
+        ? document.flags[prereq.flagKey]
+        : undefined;
+      if (!prereqFlag || prereqFlag.state !== "ENABLED") {
+        const disabledVariant = flag.disabledVariant ?? flag.defaultVariant;
+        return resolveVariant(
+          flagKey,
+          flag,
+          disabledVariant,
+          "DISABLED",
+          expectedType,
+          defaultValue
+        );
+      }
+
+      const prereqDefault = prereqFlag.variants[prereqFlag.defaultVariant];
+      const prereqRes = evaluateFlagInternal(
+        document,
+        prereq.flagKey,
+        prereqFlag.type,
+        prereqDefault,
+        context,
+        nextVisited
+      );
+
+      if (
+        prereqRes.reason === "ERROR" &&
+        prereqRes.errorCode === "PARSE_ERROR" &&
+        prereqRes.errorMessage?.includes("Prerequisite cycle")
+      ) {
+        return attachMetadata(
+          {
+            flagKey,
+            value: defaultValue,
+            reason: "ERROR",
+            errorCode: "PARSE_ERROR",
+            errorMessage: prereqRes.errorMessage,
+          },
+          flag.metadata
+        );
+      }
+
+      if (prereqRes.reason === "ERROR" || prereqRes.variant !== prereq.variant) {
+        const disabledVariant = flag.disabledVariant ?? flag.defaultVariant;
+        return resolveVariant(
+          flagKey,
+          flag,
+          disabledVariant,
+          "DISABLED",
+          expectedType,
+          defaultValue
+        );
+      }
+    }
+  }
+
   const rules = flag.rules ?? [];
   for (const rule of rules) {
     if (!ruleMatchesContext(rule, document, context)) {
@@ -400,6 +475,24 @@ export function evaluateFlag<T>(
     fallbackReason,
     expectedType,
     defaultValue
+  );
+}
+
+/** Evaluates a single flag against a FlagsDocument v1 snapshot. */
+export function evaluateFlag<T>(
+  document: FlagsDocument,
+  flagKey: string,
+  expectedType: FlagType,
+  defaultValue: T,
+  context?: EvaluationContext
+): EvaluationDetails<T> {
+  return evaluateFlagInternal(
+    document,
+    flagKey,
+    expectedType,
+    defaultValue,
+    context,
+    new Set()
   );
 }
 

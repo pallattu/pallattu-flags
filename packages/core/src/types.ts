@@ -79,6 +79,12 @@ export interface TargetingRule {
 /** Key-value metadata attached to a flag definition. */
 export type FlagMetadata = Record<string, string | number | boolean>;
 
+/** Prerequisite flag and required variant that must hold before rules run. */
+export interface FlagPrerequisite {
+  flagKey: string;
+  variant: string;
+}
+
 /** Complete definition of a single feature flag. */
 export interface FlagDefinition {
   type: FlagType;
@@ -87,6 +93,7 @@ export interface FlagDefinition {
   defaultVariant: string;
   disabledVariant?: string;
   metadata?: FlagMetadata;
+  prerequisites?: FlagPrerequisite[];
   rules?: TargetingRule[];
 }
 

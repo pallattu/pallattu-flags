@@ -158,6 +158,9 @@ export function validateFlagsDocument(doc: unknown): ValidationResult {
     return { valid: issues.length === 0, issues };
   }
 
+  const flagNames = new Set(Object.keys(doc.flags));
+  const prereqEdges = new Map<string, string[]>();
+
   for (const [flagKey, flagVal] of Object.entries(doc.flags)) {
     const flagPath = `flags.${flagKey}`;
     if (!isPlainObject(flagVal)) {
@@ -222,7 +225,7 @@ export function validateFlagsDocument(doc: unknown): ValidationResult {
       }
     }
 
-    if (flagVal.metadata !== undefined) {
+        if (flagVal.metadata !== undefined) {
       if (!isPlainObject(flagVal.metadata)) {
         issues.push({
           path: `${flagPath}.metadata`,
@@ -237,6 +240,46 @@ export function validateFlagsDocument(doc: unknown): ValidationResult {
               message: "metadata values must be string, number, or boolean.",
             });
           }
+        }
+      }
+    }
+
+    if (flagVal.prerequisites !== undefined) {
+      if (!Array.isArray(flagVal.prerequisites)) {
+        issues.push({
+          path: `${flagPath}.prerequisites`,
+          message: "prerequisites must be an array.",
+        });
+      } else {
+        const deps: string[] = [];
+        flagVal.prerequisites.forEach((prereq, prereqIdx) => {
+          const prereqPath = `${flagPath}.prerequisites[${prereqIdx}]`;
+          if (!isPlainObject(prereq)) {
+            issues.push({ path: prereqPath, message: "Prerequisite must be an object." });
+            return;
+          }
+          if (typeof prereq.flagKey !== "string" || prereq.flagKey.length === 0) {
+            issues.push({
+              path: `${prereqPath}.flagKey`,
+              message: "Prerequisite flagKey must be a non-empty string.",
+            });
+          } else if (!flagNames.has(prereq.flagKey)) {
+            issues.push({
+              path: `${prereqPath}.flagKey`,
+              message: `Referenced prerequisite flag "${prereq.flagKey}" does not exist.`,
+            });
+          } else {
+            deps.push(prereq.flagKey);
+          }
+          if (typeof prereq.variant !== "string" || prereq.variant.length === 0) {
+            issues.push({
+              path: `${prereqPath}.variant`,
+              message: "Prerequisite variant must be a non-empty string.",
+            });
+          }
+        });
+        if (deps.length > 0) {
+          prereqEdges.set(flagKey, deps);
         }
       }
     }
@@ -354,6 +397,30 @@ export function validateFlagsDocument(doc: unknown): ValidationResult {
             });
           }
         }
+      });
+    }
+  }
+
+  // Detect prerequisite cycles using 3-color DFS (0 = unvisited, 1 = visiting, 2 = visited)
+  const visitState = new Map<string, number>();
+  const detectCycle = (flagKey: string): boolean => {
+    const state = visitState.get(flagKey) ?? 0;
+    if (state === 1) return true;
+    if (state === 2) return false;
+    visitState.set(flagKey, 1);
+    for (const dep of prereqEdges.get(flagKey) ?? []) {
+      if (detectCycle(dep)) {
+        return true;
+      }
+    }
+    visitState.set(flagKey, 2);
+    return false;
+  };
+  for (const flagKey of prereqEdges.keys()) {
+    if (visitState.get(flagKey) !== 2 && detectCycle(flagKey)) {
+      issues.push({
+        path: `flags.${flagKey}.prerequisites`,
+        message: `Prerequisite cycle detected involving flag "${flagKey}".`,
       });
     }
   }

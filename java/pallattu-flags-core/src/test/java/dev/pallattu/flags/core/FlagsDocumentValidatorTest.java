@@ -69,4 +69,43 @@ class FlagsDocumentValidatorTest {
     assertTrue(paths.contains("flags.broken.rules[0].rollout.allocations[0].variant"));
     assertTrue(paths.contains("flags.broken.rules[0].rollout.allocations"));
   }
+
+  @Test
+  void rejectsMissingPrerequisiteAndCycles() {
+    Object parsed = SimpleJson.parse("""
+        {
+          "schemaVersion": "1.0",
+          "revision": "rev-cycle",
+          "flags": {
+            "a": {
+              "type": "boolean",
+              "state": "ENABLED",
+              "variants": { "on": true, "off": false },
+              "defaultVariant": "off",
+              "prerequisites": [{ "flagKey": "b", "variant": "on" }]
+            },
+            "b": {
+              "type": "boolean",
+              "state": "ENABLED",
+              "variants": { "on": true, "off": false },
+              "defaultVariant": "off",
+              "prerequisites": [{ "flagKey": "a", "variant": "on" }]
+            },
+            "c": {
+              "type": "boolean",
+              "state": "ENABLED",
+              "variants": { "on": true, "off": false },
+              "defaultVariant": "off",
+              "prerequisites": [{ "flagKey": "missing-flag", "variant": "on" }]
+            }
+          }
+        }
+        """);
+
+    ValidationResult result = FlagsDocumentValidator.validate(parsed);
+    assertFalse(result.valid());
+    List<String> paths = result.issues().stream().map(ValidationIssue::path).toList();
+    assertTrue(paths.contains("flags.c.prerequisites[0].flagKey"));
+    assertTrue(paths.stream().anyMatch(p -> p.endsWith(".prerequisites")));
+  }
 }

@@ -8,8 +8,10 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -122,6 +124,57 @@ class PallattuFlagsClientTest {
       assertTrue(client.getBooleanValue("new-checkout", false, EvaluationContext.empty()));
     } finally {
       secondSent.countDown();
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void batchesEvaluationTelemetryAndRetriesOnFailure() throws Exception {
+    AtomicInteger calls = new AtomicInteger(0);
+    List<String> receivedBodies = new ArrayList<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+    server.createContext("/api/v1/sync/telemetry", exchange -> {
+      int n = calls.incrementAndGet();
+      String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+      if (n == 1) {
+        exchange.sendResponseHeaders(503, -1);
+      } else {
+        receivedBodies.add(reqBody);
+        byte[] ok = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(202, ok.length);
+        try (OutputStream os = exchange.getResponseBody()) {
+          os.write(ok);
+        }
+      }
+      exchange.close();
+    });
+    server.start();
+
+    try (PallattuFlagsClient client = PallattuFlagsClient.builder()
+        .serverUrl("http://localhost:" + server.getAddress().getPort())
+        .apiKey("srv_tel")
+        .syncMode(PallattuFlagsClient.SyncMode.STATIC)
+        .initialDocument(FlagsDocumentJson.parse(makeDocJson("rev-tel", true)))
+        .telemetryEnabled(true)
+        .telemetryFlushInterval(Duration.ZERO)
+        .build()) {
+      assertTrue(client.getBooleanValue("new-checkout", false, EvaluationContext.empty()));
+      assertTrue(client.getBooleanValue("new-checkout", false, EvaluationContext.empty()));
+
+      assertFalse(client.flushTelemetry());
+      assertTrue(receivedBodies.isEmpty());
+
+      assertTrue(client.flushTelemetry());
+      assertEquals(1, receivedBodies.size());
+      Map<String, Object> parsed = SimpleJson.parseObject(receivedBodies.get(0));
+      List<?> evals = (List<?>) parsed.get("evaluations");
+      assertEquals(1, evals.size());
+      @SuppressWarnings("unchecked")
+      Map<String, Object> item = (Map<String, Object>) evals.get(0);
+      assertEquals("new-checkout", item.get("flagKey"));
+      assertEquals("on", item.get("variant"));
+      assertEquals(2L, ((Number) item.get("count")).longValue());
+    } finally {
       server.stop(0);
     }
   }

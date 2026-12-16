@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { PallattuFlagsClient } from "@pallattu/flags";
 import { PallattuWebClient } from "@pallattu/flags-web";
 import { afterEach, describe, expect, it } from "vitest";
-import { createServerApp, SqliteStorage, type ServerApp } from "../src/index.js";
+import { createServerApp, signWebhookPayload, SqliteStorage, type ServerApp } from "../src/index.js";
 
 describe("Pallattu Flags self-hosted server", () => {
   const running: ServerApp[] = [];
@@ -600,6 +600,331 @@ describe("Pallattu Flags self-hosted server", () => {
       expect(auditEntries.some((e) => e.actor === "lead@pallattu.dev" && e.action === "document.rollback")).toBe(true);
     } finally {
       await new Promise<void>((resolve) => jwksServer.close(() => resolve()));
+    }
+  });
+
+  it("enforces protected environments (4-eyes), tamper-evident audit chain, filtering, and CSV/NDJSON export", async () => {
+    const hsSecret = "audit-test-secret";
+    const makeJwt = (email: string, groups: string[]) => {
+      const h = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+      const now = Math.floor(Date.now() / 1000);
+      const p = Buffer.from(
+        JSON.stringify({
+          iss: "https://idp.test",
+          aud: "pallattu-flags",
+          sub: email,
+          email,
+          groups,
+          exp: now + 300,
+        })
+      ).toString("base64url");
+      const sig = createHmac("sha256", hsSecret).update(`${h}.${p}`).digest("base64url");
+      return `${h}.${p}.${sig}`;
+    };
+
+    const storage = new SqliteStorage(":memory:");
+    await storage.init();
+    const bootstrap = await storage.ensureBootstrap();
+    const devEnv = bootstrap.environments[0];
+    const prodEnv = bootstrap.environments[1];
+    const app = createServerApp(storage, {
+      oidc: {
+        issuer: "https://idp.test",
+        audience: "pallattu-flags",
+        hmacSecret: hsSecret,
+        roleClaim: "groups",
+        adminGroups: ["admins"],
+        editorGroups: ["editors"],
+      },
+      keepaliveIntervalMs: 0,
+      schedulePollIntervalMs: 0,
+    });
+    running.push(app);
+    const { url } = await app.listen(0, "127.0.0.1");
+
+    const aliceToken = makeJwt("alice@pallattu.dev", ["admins"]);
+    const bobToken = makeJwt("bob@pallattu.dev", ["admins"]);
+
+    // Alice creates a flag in dev directly (records before=null, after=...)
+    const devPut = await fetch(`${url}/api/v1/admin/environments/${devEnv.id}/flags/audit-flag`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "boolean",
+        state: "ENABLED",
+        variants: { on: true, off: false },
+        defaultVariant: "on",
+      }),
+    });
+    expect(devPut.status).toBe(200);
+
+    // Protect prod environment
+    const protectRes = await fetch(
+      `${url}/api/v1/admin/environments/${prodEnv.id}/settings`,
+      {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ requireApproval: true }),
+      }
+    );
+    expect(protectRes.status).toBe(200);
+    expect(((await protectRes.json()) as { environment: { requireApproval: boolean } }).environment.requireApproval).toBe(true);
+
+    // Direct PUT on protected env is blocked with 409 APPROVAL_REQUIRED
+    const blockedPut = await fetch(
+      `${url}/api/v1/admin/environments/${prodEnv.id}/flags/prod-flag`,
+      {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "boolean",
+          state: "ENABLED",
+          variants: { on: true, off: false },
+          defaultVariant: "on",
+        }),
+      }
+    );
+    expect(blockedPut.status).toBe(409);
+
+    // Alice opens a Change Request on prod
+    const crRes = await fetch(
+      `${url}/api/v1/admin/environments/${prodEnv.id}/change-requests`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${aliceToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "Enable prod-flag",
+          document: {
+            schemaVersion: "1.0",
+            revision: "draft",
+            flags: {
+              "prod-flag": {
+                type: "boolean",
+                state: "ENABLED",
+                variants: { on: true, off: false },
+                defaultVariant: "on",
+              },
+            },
+          },
+        }),
+      }
+    );
+    expect(crRes.status).toBe(201);
+    const crId = ((await crRes.json()) as { changeRequest: { id: string } }).changeRequest.id;
+
+    // 4-eyes violation: Alice cannot approve her own CR (403)
+    const selfApprove = await fetch(
+      `${url}/api/v1/admin/environments/${prodEnv.id}/change-requests/${crId}/approve`,
+      { method: "POST", headers: { Authorization: `Bearer ${aliceToken}` } }
+    );
+    expect(selfApprove.status).toBe(403);
+
+    // Bob (second reviewer) approves cleanly (200)
+    const bobApprove = await fetch(
+      `${url}/api/v1/admin/environments/${prodEnv.id}/change-requests/${crId}/approve`,
+      { method: "POST", headers: { Authorization: `Bearer ${bobToken}` } }
+    );
+    expect(bobApprove.status).toBe(200);
+
+    // Filtered audit query shows before/after details
+    const filteredAudit = await fetch(
+      `${url}/api/v1/admin/audit?environmentId=${devEnv.id}&action=flag.upsert&target=audit-flag`,
+      { headers: { Authorization: `Bearer ${aliceToken}` } }
+    );
+    expect(filteredAudit.status).toBe(200);
+    const filteredJson = (await filteredAudit.json()) as {
+      entries: Array<{ entryHash: string; details: { before: unknown; after: { defaultVariant: string } } }>;
+    };
+    expect(filteredJson.entries).toHaveLength(1);
+    expect(filteredJson.entries[0].entryHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(filteredJson.entries[0].details.before).toBeNull();
+    expect(filteredJson.entries[0].details.after.defaultVariant).toBe("on");
+
+    // Verify tamper-evident hash chain
+    const verifyRes = await fetch(`${url}/api/v1/admin/audit/verify`, {
+      headers: { Authorization: `Bearer ${aliceToken}` },
+    });
+    expect(verifyRes.status).toBe(200);
+    const verifyJson = (await verifyRes.json()) as { valid: boolean; checked: number };
+    expect(verifyJson.valid).toBe(true);
+    expect(verifyJson.checked).toBeGreaterThanOrEqual(3);
+
+    // CSV & NDJSON export
+    const csvRes = await fetch(`${url}/api/v1/admin/audit?format=csv`, {
+      headers: { Authorization: `Bearer ${aliceToken}` },
+    });
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.headers.get("content-type")).toContain("text/csv");
+    const csvText = await csvRes.text();
+    expect(csvText).toContain("id,createdAt,environmentId,actor,action,target,entryHash,details");
+
+    const ndjsonRes = await fetch(`${url}/api/v1/admin/audit?format=ndjson`, {
+      headers: { Authorization: `Bearer ${aliceToken}` },
+    });
+    expect(ndjsonRes.status).toBe(200);
+    const ndjsonLines = (await ndjsonRes.text()).trim().split("\n");
+    expect(ndjsonLines.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("delivers signed webhooks, executes due scheduled changes, and promotes between environments", async () => {
+    const receivedWebhooks: Array<{
+      event: string;
+      signature: string;
+      timestamp: string;
+      rawBody: string;
+    }> = [];
+    const receiverServer: Server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) {
+        chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      }
+      receivedWebhooks.push({
+        event: String(req.headers["x-pallattu-event"] ?? ""),
+        signature: String(req.headers["x-pallattu-signature"] ?? ""),
+        timestamp: String(req.headers["x-pallattu-timestamp"] ?? ""),
+        rawBody: Buffer.concat(chunks).toString("utf8"),
+      });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end('{"received":true}');
+    });
+    await new Promise<void>((resolve) => receiverServer.listen(0, "127.0.0.1", resolve));
+    const receiverPort = (receiverServer.address() as { port: number }).port;
+
+    try {
+      const storage = new SqliteStorage(":memory:");
+      await storage.init();
+      const bootstrap = await storage.ensureBootstrap();
+      const devEnv = bootstrap.environments[0];
+      const prodEnv = bootstrap.environments[1];
+      const app = createServerApp(storage, {
+        adminToken: "tok_admin",
+        keepaliveIntervalMs: 0,
+        schedulePollIntervalMs: 0,
+        webhookRetryDelayMs: 10,
+      });
+      running.push(app);
+      const { url } = await app.listen(0, "127.0.0.1");
+
+      // Register signed webhook on dev
+      const whRes = await fetch(`${url}/api/v1/admin/environments/${devEnv.id}/webhooks`, {
+        method: "POST",
+        headers: { Authorization: "Bearer tok_admin", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "ci-receiver",
+          url: `http://127.0.0.1:${receiverPort}/hook`,
+        }),
+      });
+      expect(whRes.status).toBe(201);
+      const webhook = ((await whRes.json()) as { webhook: { id: string; secret: string } }).webhook;
+      expect(webhook.secret).toMatch(/^whsec_/);
+
+      // Test ping
+      const testPing = await fetch(
+        `${url}/api/v1/admin/environments/${devEnv.id}/webhooks/${webhook.id}/test`,
+        { method: "POST", headers: { Authorization: "Bearer tok_admin" } }
+      );
+      expect(testPing.status).toBe(200);
+      expect(receivedWebhooks).toHaveLength(1);
+      expect(receivedWebhooks[0].event).toBe("webhook.test");
+      expect(receivedWebhooks[0].signature).toBe(
+        signWebhookPayload(webhook.secret, receivedWebhooks[0].timestamp, receivedWebhooks[0].rawBody)
+      );
+
+      // Check recorded delivery history
+      const delRes = await fetch(
+        `${url}/api/v1/admin/environments/${devEnv.id}/webhooks/${webhook.id}/deliveries`,
+        { headers: { Authorization: "Bearer tok_admin" } }
+      );
+      const delJson = (await delRes.json()) as { deliveries: Array<{ success: boolean }> };
+      expect(delJson.deliveries[0].success).toBe(true);
+
+      // Scheduled flag change on dev
+      const schedRes = await fetch(
+        `${url}/api/v1/admin/environments/${devEnv.id}/schedules`,
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer tok_admin", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: "Timed rollout",
+            executeAt: new Date(Date.now() - 1000).toISOString(),
+            document: {
+              schemaVersion: "1.0",
+              revision: "sched-draft",
+              segments: {
+                beta: { conditions: [{ attribute: "tier", operator: "eq", value: "beta" }] },
+              },
+              flags: {
+                "promo-flag": {
+                  type: "boolean",
+                  state: "ENABLED",
+                  variants: { on: true, off: false },
+                  defaultVariant: "off",
+                  rules: [{ segments: ["beta"], variant: "on" }],
+                },
+              },
+            },
+          }),
+        }
+      );
+      expect(schedRes.status).toBe(201);
+
+      const runDueRes = await fetch(
+        `${url}/api/v1/admin/environments/${devEnv.id}/schedules/run-due`,
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer tok_admin", "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        }
+      );
+      expect(runDueRes.status).toBe(200);
+      const runDueJson = (await runDueRes.json()) as {
+        executed: Array<{ schedule: { status: string } }>;
+      };
+      expect(runDueJson.executed).toHaveLength(1);
+      expect(runDueJson.executed[0].schedule.status).toBe("executed");
+
+      // Direct promotion from dev -> unprotected prod
+      const promoteApplied = await fetch(
+        `${url}/api/v1/admin/environments/${devEnv.id}/promote`,
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer tok_admin", "Content-Type": "application/json" },
+          body: JSON.stringify({ targetEnvironmentId: prodEnv.id }),
+        }
+      );
+      expect(promoteApplied.status).toBe(200);
+      const promotedJson = (await promoteApplied.json()) as {
+        mode: string;
+        environment: { document: { flags: Record<string, unknown>; segments?: Record<string, unknown> } };
+      };
+      expect(promotedJson.mode).toBe("applied");
+      expect(promotedJson.environment.document.flags["promo-flag"]).toBeDefined();
+      expect(promotedJson.environment.document.segments?.beta).toBeDefined();
+
+      // Protect prod and promote again -> creates a Change Request automatically
+      await fetch(`${url}/api/v1/admin/environments/${prodEnv.id}/settings`, {
+        method: "PATCH",
+        headers: { Authorization: "Bearer tok_admin", "Content-Type": "application/json" },
+        body: JSON.stringify({ requireApproval: true }),
+      });
+
+      const promoteCr = await fetch(
+        `${url}/api/v1/admin/environments/${devEnv.id}/promote`,
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer tok_admin", "Content-Type": "application/json" },
+          body: JSON.stringify({ targetEnvironmentId: prodEnv.id, title: "Promote to protected prod" }),
+        }
+      );
+      expect(promoteCr.status).toBe(201);
+      const promoteCrJson = (await promoteCr.json()) as {
+        mode: string;
+        changeRequest: { title: string; status: string };
+      };
+      expect(promoteCrJson.mode).toBe("change_request");
+      expect(promoteCrJson.changeRequest.status).toBe("open");
+    } finally {
+      await new Promise<void>((resolve) => receiverServer.close(() => resolve()));
     }
   });
 });

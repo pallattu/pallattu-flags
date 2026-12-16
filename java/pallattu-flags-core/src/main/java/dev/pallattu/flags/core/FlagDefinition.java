@@ -12,8 +12,21 @@ public record FlagDefinition(
     String defaultVariant,
     String disabledVariant,
     Map<String, Object> metadata,
-    List<TargetingRule> rules
+    List<TargetingRule> rules,
+    List<FlagPrerequisite> prerequisites
 ) {
+  public FlagDefinition(
+      FlagType type,
+      FlagState state,
+      Map<String, Object> variants,
+      String defaultVariant,
+      String disabledVariant,
+      Map<String, Object> metadata,
+      List<TargetingRule> rules
+  ) {
+    this(type, state, variants, defaultVariant, disabledVariant, metadata, rules, List.of());
+  }
+
   public FlagDefinition {
     variants = variants == null
         ? Map.of()
@@ -22,5 +35,6 @@ public record FlagDefinition(
         ? Map.of()
         : Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
     rules = rules == null ? List.of() : List.copyOf(rules);
+    prerequisites = prerequisites == null ? List.of() : List.copyOf(prerequisites);
   }
 }

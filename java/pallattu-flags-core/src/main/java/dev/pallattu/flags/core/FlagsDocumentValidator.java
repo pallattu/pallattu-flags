@@ -1,6 +1,7 @@
 package dev.pallattu.flags.core;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +62,7 @@ public final class FlagsDocumentValidator {
       return new ValidationResult(issues.isEmpty(), issues);
     }
 
+    Map<String, List<String>> prereqEdges = new LinkedHashMap<>();
     for (Map.Entry<?, ?> entry : flagsMap.entrySet()) {
       String flagKey = String.valueOf(entry.getKey());
       String flagPath = "flags." + flagKey;
@@ -135,6 +137,38 @@ public final class FlagsDocumentValidator {
         }
       }
 
+      Object rawPrereqs = flagVal.get("prerequisites");
+      if (rawPrereqs != null) {
+        if (!(rawPrereqs instanceof List<?> prereqList)) {
+          issues.add(new ValidationIssue(flagPath + ".prerequisites", "prerequisites must be an array."));
+        } else {
+          List<String> deps = new ArrayList<>();
+          for (int i = 0; i < prereqList.size(); i++) {
+            String prereqPath = flagPath + ".prerequisites[" + i + "]";
+            Object rawP = prereqList.get(i);
+            if (!(rawP instanceof Map<?, ?> pMap)) {
+              issues.add(new ValidationIssue(prereqPath, "Prerequisite must be an object."));
+              continue;
+            }
+            Object pKey = pMap.get("flagKey");
+            if (!(pKey instanceof String ks) || ks.isEmpty()) {
+              issues.add(new ValidationIssue(prereqPath + ".flagKey", "Prerequisite flagKey must be a non-empty string."));
+            } else if (!flagsMap.containsKey(ks)) {
+              issues.add(new ValidationIssue(prereqPath + ".flagKey", "Referenced prerequisite flag \"" + ks + "\" does not exist."));
+            } else {
+              deps.add(ks);
+            }
+            Object pVar = pMap.get("variant");
+            if (!(pVar instanceof String vs) || vs.isEmpty()) {
+              issues.add(new ValidationIssue(prereqPath + ".variant", "Prerequisite variant must be a non-empty string."));
+            }
+          }
+          if (!deps.isEmpty()) {
+            prereqEdges.put(flagKey, deps);
+          }
+        }
+      }
+
       Object rawRules = flagVal.get("rules");
       if (rawRules != null) {
         if (!(rawRules instanceof List<?> rulesList)) {
@@ -147,7 +181,39 @@ public final class FlagsDocumentValidator {
       }
     }
 
+    Map<String, Integer> visitState = new LinkedHashMap<>();
+    for (String fk : prereqEdges.keySet()) {
+      if (!Integer.valueOf(2).equals(visitState.get(fk)) && hasPrereqCycle(fk, prereqEdges, visitState)) {
+        issues.add(new ValidationIssue(
+            "flags." + fk + ".prerequisites",
+            "Prerequisite cycle detected involving flag \"" + fk + "\"."
+        ));
+      }
+    }
+
     return new ValidationResult(issues.isEmpty(), issues);
+  }
+
+  private static boolean hasPrereqCycle(
+      String flagKey,
+      Map<String, List<String>> edges,
+      Map<String, Integer> visitState
+  ) {
+    int state = visitState.getOrDefault(flagKey, 0);
+    if (state == 1) {
+      return true;
+    }
+    if (state == 2) {
+      return false;
+    }
+    visitState.put(flagKey, 1);
+    for (String dep : edges.getOrDefault(flagKey, List.of())) {
+      if (hasPrereqCycle(dep, edges, visitState)) {
+        return true;
+      }
+    }
+    visitState.put(flagKey, 2);
+    return false;
   }
 
   private static void validateRule(

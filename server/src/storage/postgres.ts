@@ -3,18 +3,34 @@ import { assertValidFlagsDocument, type FlagsDocument } from "@pallattu/flags";
 import type {
   ApiKeyRecord,
   ApiKeyType,
+  AuditChainVerification,
   AuditEntry,
+  AuditFilter,
   ChangeRequestDiff,
   ChangeRequestRecord,
   ChangeRequestStatus,
   CreatedApiKey,
+  CreatedWebhook,
   Environment,
   FlagTelemetrySummary,
   Project,
   RevisionRecord,
+  ScheduledChangeRecord,
+  ScheduledChangeStatus,
   TelemetryBatchItem,
+  WebhookDeliveryRecord,
+  WebhookRecord,
 } from "../types.js";
-import { buildTelemetrySummary, computeChangeRequestDiff } from "./helpers.js";
+import {
+  buildAuditWhereSql,
+  buildDocumentAuditDetails,
+  buildTelemetrySummary,
+  computeAuditEntryHash,
+  computeChangeRequestDiff,
+  normalizeAuditFilter,
+  validateWebhookUrl,
+  verifyAuditRows,
+} from "./helpers.js";
 import type { ChangeNotificationHandler, StorageAdapter } from "./interface.js";
 
 interface PgClientLike {
@@ -85,6 +101,7 @@ export class PostgresStorage implements StorageAdapter {
         key TEXT NOT NULL,
         name TEXT NOT NULL,
         revision TEXT NOT NULL,
+        require_approval BOOLEAN NOT NULL DEFAULT FALSE,
         document_json TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         UNIQUE(project_id, key)
@@ -108,6 +125,8 @@ export class PostgresStorage implements StorageAdapter {
         action TEXT NOT NULL,
         target TEXT NOT NULL,
         details_json TEXT NOT NULL,
+        prev_hash TEXT NOT NULL DEFAULT '',
+        entry_hash TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL
       );
 
@@ -141,6 +160,45 @@ export class PostgresStorage implements StorageAdapter {
         last_evaluated_at TEXT NOT NULL,
         PRIMARY KEY (environment_id, flag_key, variant)
       );
+
+      CREATE TABLE IF NOT EXISTS webhooks (
+        id TEXT PRIMARY KEY,
+        environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        secret TEXT NOT NULL,
+        events_json TEXT NOT NULL,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS webhook_deliveries (
+        id BIGSERIAL PRIMARY KEY,
+        webhook_id TEXT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+        event TEXT NOT NULL,
+        status_code INTEGER,
+        success BOOLEAN NOT NULL,
+        attempt INTEGER NOT NULL,
+        error TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS scheduled_changes (
+        id TEXT PRIMARY KEY,
+        environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        proposed_document_json TEXT NOT NULL,
+        execute_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('pending', 'executed', 'cancelled', 'failed')),
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        executed_at TEXT,
+        error TEXT
+      );
+
+      ALTER TABLE environments ADD COLUMN IF NOT EXISTS require_approval BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS prev_hash TEXT NOT NULL DEFAULT '';
+      ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS entry_hash TEXT NOT NULL DEFAULT '';
     `);
   }
 
@@ -212,7 +270,7 @@ export class PostgresStorage implements StorageAdapter {
 
   async listEnvironments(projectId: string): Promise<Environment[]> {
     const { rows } = await this.pool.query(
-      "SELECT id, project_id, key, name, revision, document_json, updated_at FROM environments WHERE project_id = $1 ORDER BY key ASC",
+      "SELECT id, project_id, key, name, revision, require_approval, document_json, updated_at FROM environments WHERE project_id = $1 ORDER BY key ASC",
       [projectId]
     );
     return rows.map((r) => ({
@@ -221,6 +279,7 @@ export class PostgresStorage implements StorageAdapter {
       key: String(r.key),
       name: String(r.name),
       revision: String(r.revision),
+      requireApproval: Boolean(r.require_approval),
       document: JSON.parse(String(r.document_json)) as FlagsDocument,
       updatedAt: String(r.updated_at),
     }));
@@ -228,7 +287,7 @@ export class PostgresStorage implements StorageAdapter {
 
   async getEnvironment(environmentId: string): Promise<Environment | null> {
     const { rows } = await this.pool.query(
-      "SELECT id, project_id, key, name, revision, document_json, updated_at FROM environments WHERE id = $1",
+      "SELECT id, project_id, key, name, revision, require_approval, document_json, updated_at FROM environments WHERE id = $1",
       [environmentId]
     );
     if (rows.length === 0) {
@@ -241,6 +300,7 @@ export class PostgresStorage implements StorageAdapter {
       key: String(r.key),
       name: String(r.name),
       revision: String(r.revision),
+      requireApproval: Boolean(r.require_approval),
       document: JSON.parse(String(r.document_json)) as FlagsDocument,
       updatedAt: String(r.updated_at),
     };
@@ -251,19 +311,22 @@ export class PostgresStorage implements StorageAdapter {
     projectId: string;
     key: string;
     name: string;
+    requireApproval?: boolean;
   }): Promise<Environment> {
     const id = input.id && input.id.trim().length > 0 ? input.id.trim() : randomUUID();
     const updatedAt = new Date().toISOString();
     const revision = nextRevision();
+    const requireApproval = Boolean(input.requireApproval);
     const document = makeEmptyDocument(revision, updatedAt);
     await this.pool.query(
-      "INSERT INTO environments (id, project_id, key, name, revision, document_json, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+      "INSERT INTO environments (id, project_id, key, name, revision, require_approval, document_json, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
       [
         id,
         input.projectId,
         input.key,
         input.name,
         revision,
+        requireApproval,
         JSON.stringify(document),
         updatedAt,
       ]
@@ -278,9 +341,37 @@ export class PostgresStorage implements StorageAdapter {
       key: input.key,
       name: input.name,
       revision,
+      requireApproval,
       document,
       updatedAt,
     };
+  }
+
+  async updateEnvironmentSettings(
+    environmentId: string,
+    settings: { requireApproval: boolean },
+    actor = "admin"
+  ): Promise<Environment> {
+    const updatedAt = new Date().toISOString();
+    const res = await this.pool.query(
+      "UPDATE environments SET require_approval = $1, updated_at = $2 WHERE id = $3",
+      [settings.requireApproval, updatedAt, environmentId]
+    );
+    if ((res.rowCount ?? 0) === 0) {
+      throw new Error(`Environment "${environmentId}" not found.`);
+    }
+    await this.recordAudit({
+      environmentId,
+      actor,
+      action: "environment.settings",
+      target: environmentId,
+      details: { requireApproval: settings.requireApproval },
+    });
+    const env = await this.getEnvironment(environmentId);
+    if (!env) {
+      throw new Error(`Environment "${environmentId}" not found.`);
+    }
+    return env;
   }
 
   async saveEnvironmentDocument(
@@ -290,6 +381,10 @@ export class PostgresStorage implements StorageAdapter {
     action = "document.update",
     target = environmentId
   ): Promise<Environment> {
+    const prevEnv = await this.getEnvironment(environmentId);
+    if (!prevEnv) {
+      throw new Error(`Environment "${environmentId}" not found.`);
+    }
     const updatedAt = new Date().toISOString();
     const revision = nextRevision();
     const nextDoc: FlagsDocument = assertValidFlagsDocument({
@@ -299,13 +394,10 @@ export class PostgresStorage implements StorageAdapter {
       updatedAt,
     });
 
-    const res = await this.pool.query(
+    await this.pool.query(
       "UPDATE environments SET revision = $1, document_json = $2, updated_at = $3 WHERE id = $4",
       [revision, JSON.stringify(nextDoc), updatedAt, environmentId]
     );
-    if ((res.rowCount ?? 0) === 0) {
-      throw new Error(`Environment "${environmentId}" not found.`);
-    }
 
     await this.pool.query(
       "INSERT INTO environment_revisions (environment_id, revision, document_json, actor, created_at) VALUES ($1, $2, $3, $4, $5)",
@@ -317,7 +409,7 @@ export class PostgresStorage implements StorageAdapter {
       actor,
       action,
       target,
-      details: { revision, flagCount: Object.keys(nextDoc.flags).length },
+      details: buildDocumentAuditDetails(prevEnv.document, nextDoc, action, target, revision),
     });
 
     await this.pool.query("SELECT pg_notify('pallattu_flags_changes', $1)", [
@@ -449,6 +541,17 @@ export class PostgresStorage implements StorageAdapter {
     const row = rows[0];
     if (String(row.status) !== "open") {
       throw new Error(`Change request "${input.changeRequestId}" is already ${row.status}.`);
+    }
+
+    const env = await this.getEnvironment(input.environmentId);
+    if (
+      input.decision === "approved" &&
+      env?.requireApproval &&
+      String(row.created_by) === input.reviewedBy
+    ) {
+      throw new Error(
+        "4-eyes approval violation: change request author cannot approve their own proposal."
+      );
     }
 
     const reviewedAt = new Date().toISOString();
@@ -634,30 +737,47 @@ export class PostgresStorage implements StorageAdapter {
     target: string;
     details?: Record<string, unknown>;
   }): Promise<void> {
+    const latestRes = await this.pool.query(
+      "SELECT entry_hash FROM audit_logs ORDER BY id DESC LIMIT 1"
+    );
+    const prevHash = latestRes.rows.length > 0 ? String(latestRes.rows[0].entry_hash ?? "") : "";
+    const detailsJson = JSON.stringify(entry.details ?? {});
+    const createdAt = new Date().toISOString();
+    const entryHash = computeAuditEntryHash({
+      prevHash,
+      environmentId: entry.environmentId,
+      actor: entry.actor,
+      action: entry.action,
+      target: entry.target,
+      detailsJson,
+      createdAt,
+    });
     await this.pool.query(
-      "INSERT INTO audit_logs (environment_id, actor, action, target, details_json, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
+      "INSERT INTO audit_logs (environment_id, actor, action, target, details_json, prev_hash, entry_hash, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
       [
         entry.environmentId,
         entry.actor,
         entry.action,
         entry.target,
-        JSON.stringify(entry.details ?? {}),
-        new Date().toISOString(),
+        detailsJson,
+        prevHash,
+        entryHash,
+        createdAt,
       ]
     );
   }
 
-  async listAudit(environmentId?: string, limit = 50): Promise<AuditEntry[]> {
-    const safeLimit = Math.max(1, Math.min(200, limit));
-    const { rows } = environmentId
-      ? await this.pool.query(
-          "SELECT id, environment_id, actor, action, target, details_json, created_at FROM audit_logs WHERE environment_id = $1 ORDER BY id DESC LIMIT $2",
-          [environmentId, safeLimit]
-        )
-      : await this.pool.query(
-          "SELECT id, environment_id, actor, action, target, details_json, created_at FROM audit_logs ORDER BY id DESC LIMIT $1",
-          [safeLimit]
-        );
+  async listAudit(
+    filterOrEnvironmentId?: string | AuditFilter,
+    limit = 50
+  ): Promise<AuditEntry[]> {
+    const filter = normalizeAuditFilter(filterOrEnvironmentId, limit);
+    const { whereSql, params } = buildAuditWhereSql(filter, true);
+    const limitParam = `$${params.length}`;
+    const { rows } = await this.pool.query(
+      `SELECT id, environment_id, actor, action, target, details_json, prev_hash, entry_hash, created_at FROM audit_logs ${whereSql} ORDER BY id DESC LIMIT ${limitParam}`,
+      params
+    );
 
     return rows.map((r) => ({
       id: Number(r.id),
@@ -666,8 +786,311 @@ export class PostgresStorage implements StorageAdapter {
       action: String(r.action),
       target: String(r.target),
       details: JSON.parse(String(r.details_json)) as Record<string, unknown>,
+      prevHash: String(r.prev_hash ?? ""),
+      entryHash: String(r.entry_hash ?? ""),
       createdAt: String(r.created_at),
     }));
+  }
+
+  async verifyAuditChain(): Promise<AuditChainVerification> {
+    const { rows } = await this.pool.query(
+      "SELECT id, environment_id, actor, action, target, details_json, prev_hash, entry_hash, created_at FROM audit_logs ORDER BY id ASC"
+    );
+    return verifyAuditRows(
+      rows.map((r) => ({
+        id: Number(r.id),
+        environmentId: r.environment_id ? String(r.environment_id) : null,
+        actor: String(r.actor),
+        action: String(r.action),
+        target: String(r.target),
+        detailsJson: String(r.details_json),
+        prevHash: String(r.prev_hash ?? ""),
+        entryHash: String(r.entry_hash ?? ""),
+        createdAt: String(r.created_at),
+      }))
+    );
+  }
+
+  async listWebhooks(environmentId: string): Promise<WebhookRecord[]> {
+    const list = await this.listWebhooksWithSecrets(environmentId);
+    return list.map(({ secret: _secret, ...rest }) => rest);
+  }
+
+  async listWebhooksWithSecrets(environmentId: string): Promise<CreatedWebhook[]> {
+    const { rows } = await this.pool.query(
+      "SELECT id, environment_id, name, url, secret, events_json, enabled, created_at FROM webhooks WHERE environment_id = $1 ORDER BY created_at DESC",
+      [environmentId]
+    );
+    return rows.map((r) => {
+      const secret = String(r.secret);
+      return {
+        id: String(r.id),
+        environmentId: String(r.environment_id),
+        name: String(r.name),
+        url: String(r.url),
+        events: JSON.parse(String(r.events_json)) as string[],
+        enabled: Boolean(r.enabled),
+        hasSecret: secret.length > 0,
+        createdAt: String(r.created_at),
+        secret,
+      };
+    });
+  }
+
+  async createWebhook(input: {
+    environmentId: string;
+    name: string;
+    url: string;
+    events?: string[];
+    secret?: string;
+    actor?: string;
+  }): Promise<CreatedWebhook> {
+    const url = validateWebhookUrl(input.url);
+    const id = randomUUID();
+    const secret =
+      input.secret && input.secret.trim().length > 0
+        ? input.secret.trim()
+        : `whsec_${randomBytes(24).toString("hex")}`;
+    const events = Array.isArray(input.events) && input.events.length > 0 ? input.events : ["*"];
+    const createdAt = new Date().toISOString();
+
+    await this.pool.query(
+      "INSERT INTO webhooks (id, environment_id, name, url, secret, events_json, enabled, created_at) VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)",
+      [id, input.environmentId, input.name, url, secret, JSON.stringify(events), createdAt]
+    );
+
+    await this.recordAudit({
+      environmentId: input.environmentId,
+      actor: input.actor ?? "admin",
+      action: "webhook.create",
+      target: id,
+      details: { name: input.name, url, events },
+    });
+
+    return {
+      id,
+      environmentId: input.environmentId,
+      name: input.name,
+      url,
+      events,
+      enabled: true,
+      hasSecret: true,
+      createdAt,
+      secret,
+    };
+  }
+
+  async deleteWebhook(
+    environmentId: string,
+    webhookId: string,
+    actor = "admin"
+  ): Promise<boolean> {
+    const res = await this.pool.query(
+      "DELETE FROM webhooks WHERE id = $1 AND environment_id = $2",
+      [webhookId, environmentId]
+    );
+    if ((res.rowCount ?? 0) > 0) {
+      await this.recordAudit({
+        environmentId,
+        actor,
+        action: "webhook.delete",
+        target: webhookId,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  async recordWebhookDelivery(
+    entry: Omit<WebhookDeliveryRecord, "id" | "createdAt">
+  ): Promise<WebhookDeliveryRecord> {
+    const createdAt = new Date().toISOString();
+    const { rows } = await this.pool.query(
+      "INSERT INTO webhook_deliveries (webhook_id, event, status_code, success, attempt, error, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+      [entry.webhookId, entry.event, entry.statusCode, entry.success, entry.attempt, entry.error, createdAt]
+    );
+    return {
+      id: Number(rows[0]?.id ?? 0),
+      ...entry,
+      createdAt,
+    };
+  }
+
+  async listWebhookDeliveries(
+    webhookId: string,
+    limit = 30
+  ): Promise<WebhookDeliveryRecord[]> {
+    const safeLimit = Math.max(1, Math.min(100, limit));
+    const { rows } = await this.pool.query(
+      "SELECT id, webhook_id, event, status_code, success, attempt, error, created_at FROM webhook_deliveries WHERE webhook_id = $1 ORDER BY id DESC LIMIT $2",
+      [webhookId, safeLimit]
+    );
+    return rows.map((r) => ({
+      id: Number(r.id),
+      webhookId: String(r.webhook_id),
+      event: String(r.event),
+      statusCode: r.status_code !== null && r.status_code !== undefined ? Number(r.status_code) : null,
+      success: Boolean(r.success),
+      attempt: Number(r.attempt),
+      error: r.error ? String(r.error) : null,
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  async listScheduledChanges(environmentId: string): Promise<ScheduledChangeRecord[]> {
+    const { rows } = await this.pool.query(
+      "SELECT id, environment_id, title, proposed_document_json, execute_at, status, created_by, created_at, executed_at, error FROM scheduled_changes WHERE environment_id = $1 ORDER BY execute_at ASC",
+      [environmentId]
+    );
+    return rows.map((r) => ({
+      id: String(r.id),
+      environmentId: String(r.environment_id),
+      title: String(r.title),
+      proposedDocument: JSON.parse(String(r.proposed_document_json)) as FlagsDocument,
+      executeAt: String(r.execute_at),
+      status: String(r.status) as ScheduledChangeStatus,
+      createdBy: String(r.created_by),
+      createdAt: String(r.created_at),
+      executedAt: r.executed_at ? String(r.executed_at) : null,
+      error: r.error ? String(r.error) : null,
+    }));
+  }
+
+  async createScheduledChange(input: {
+    environmentId: string;
+    title: string;
+    proposedDocument: FlagsDocument;
+    executeAt: string;
+    createdBy: string;
+  }): Promise<ScheduledChangeRecord> {
+    const executeMs = Date.parse(input.executeAt);
+    if (!Number.isFinite(executeMs)) {
+      throw new Error("executeAt must be a valid ISO-8601 timestamp.");
+    }
+    const executeAt = new Date(executeMs).toISOString();
+    const validated = assertValidFlagsDocument(input.proposedDocument);
+    const id = randomUUID();
+    const createdAt = new Date().toISOString();
+
+    await this.pool.query(
+      "INSERT INTO scheduled_changes (id, environment_id, title, proposed_document_json, execute_at, status, created_by, created_at) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7)",
+      [
+        id,
+        input.environmentId,
+        input.title,
+        JSON.stringify(validated),
+        executeAt,
+        input.createdBy,
+        createdAt,
+      ]
+    );
+
+    await this.recordAudit({
+      environmentId: input.environmentId,
+      actor: input.createdBy,
+      action: "schedule.create",
+      target: id,
+      details: { title: input.title, executeAt },
+    });
+
+    return {
+      id,
+      environmentId: input.environmentId,
+      title: input.title,
+      proposedDocument: validated,
+      executeAt,
+      status: "pending",
+      createdBy: input.createdBy,
+      createdAt,
+      executedAt: null,
+      error: null,
+    };
+  }
+
+  async cancelScheduledChange(
+    environmentId: string,
+    scheduleId: string,
+    actor = "admin"
+  ): Promise<boolean> {
+    const res = await this.pool.query(
+      "UPDATE scheduled_changes SET status = 'cancelled' WHERE id = $1 AND environment_id = $2 AND status = 'pending'",
+      [scheduleId, environmentId]
+    );
+    if ((res.rowCount ?? 0) > 0) {
+      await this.recordAudit({
+        environmentId,
+        actor,
+        action: "schedule.cancel",
+        target: scheduleId,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  async executeDueScheduledChanges(
+    nowIso = new Date().toISOString()
+  ): Promise<Array<{ schedule: ScheduledChangeRecord; environment?: Environment }>> {
+    const { rows } = await this.pool.query(
+      "SELECT id, environment_id, title, proposed_document_json, execute_at, status, created_by, created_at, executed_at, error FROM scheduled_changes WHERE status = 'pending' AND execute_at <= $1 ORDER BY execute_at ASC",
+      [nowIso]
+    );
+    const results: Array<{ schedule: ScheduledChangeRecord; environment?: Environment }> = [];
+    for (const r of rows) {
+      const id = String(r.id);
+      const envId = String(r.environment_id);
+      const executedAt = new Date().toISOString();
+      const proposed = JSON.parse(String(r.proposed_document_json)) as FlagsDocument;
+      try {
+        const env = await this.saveEnvironmentDocument(
+          envId,
+          proposed,
+          `schedule:${String(r.created_by)}`,
+          "schedule.execute",
+          id
+        );
+        await this.pool.query(
+          "UPDATE scheduled_changes SET status = 'executed', executed_at = $1 WHERE id = $2",
+          [executedAt, id]
+        );
+        results.push({
+          schedule: {
+            id,
+            environmentId: envId,
+            title: String(r.title),
+            proposedDocument: proposed,
+            executeAt: String(r.execute_at),
+            status: "executed",
+            createdBy: String(r.created_by),
+            createdAt: String(r.created_at),
+            executedAt,
+            error: null,
+          },
+          environment: env,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        await this.pool.query(
+          "UPDATE scheduled_changes SET status = 'failed', executed_at = $1, error = $2 WHERE id = $3",
+          [executedAt, msg, id]
+        );
+        results.push({
+          schedule: {
+            id,
+            environmentId: envId,
+            title: String(r.title),
+            proposedDocument: proposed,
+            executeAt: String(r.execute_at),
+            status: "failed",
+            createdBy: String(r.created_by),
+            createdAt: String(r.created_at),
+            executedAt,
+            error: msg,
+          },
+        });
+      }
+    }
+    return results;
   }
 
   async subscribeChanges(

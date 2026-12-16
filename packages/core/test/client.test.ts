@@ -134,4 +134,46 @@ describe("PallattuFlagsClient", () => {
     expect(client.getBooleanValue("new-checkout", false)).toBe(true);
     client.close();
   });
+
+  it("batches evaluation telemetry and requeues on failed upload", async () => {
+    const batches: Array<{ evaluations: Array<{ flagKey: string; variant: string; count: number }> }> = [];
+    let shouldFail = true;
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/sync/telemetry")) {
+        if (shouldFail) {
+          return new Response("down", { status: 503 });
+        }
+        batches.push(JSON.parse(String(init?.body)) as (typeof batches)[number]);
+        return new Response(JSON.stringify({ ok: true }), { status: 202 });
+      }
+      return new Response(null, { status: 404 });
+    };
+
+    const client = new PallattuFlagsClient({
+      serverUrl: "https://flags.internal",
+      apiKey: "srv_tel_1",
+      syncMode: "static",
+      initialDocument: makeDoc("rev-tel", true),
+      telemetry: { enabled: true, flushIntervalMs: 0, maxBatchSize: 50 },
+      fetch: mockFetch,
+    });
+
+    client.getBooleanValue("new-checkout", false);
+    client.getBooleanValue("new-checkout", false);
+
+    // First attempt fails and requeues counts
+    expect(await client.flushTelemetry()).toBe(false);
+    expect(batches).toHaveLength(0);
+
+    // Second attempt succeeds with preserved count = 2
+    shouldFail = false;
+    expect(await client.flushTelemetry()).toBe(true);
+    expect(batches).toHaveLength(1);
+    expect(batches[0].evaluations).toEqual([
+      { flagKey: "new-checkout", variant: "on", count: 2 },
+    ]);
+    client.close();
+  });
 });

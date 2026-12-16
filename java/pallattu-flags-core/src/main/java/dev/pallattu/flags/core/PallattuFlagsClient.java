@@ -10,16 +10,20 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
 
 /**
@@ -43,6 +47,8 @@ public final class PallattuFlagsClient implements AutoCloseable {
   private final Duration requestTimeout;
   private final Duration reconnectBaseDelay;
   private final Duration reconnectMaxDelay;
+  private final boolean telemetryEnabled;
+  private final Duration telemetryFlushInterval;
   private final HttpClient httpClient;
 
   private final AtomicReference<FlagEvaluator> evaluatorRef = new AtomicReference<>();
@@ -50,11 +56,13 @@ public final class PallattuFlagsClient implements AutoCloseable {
   private final AtomicBoolean started = new AtomicBoolean(false);
   private final AtomicBoolean closed = new AtomicBoolean(false);
   private final CompletableFuture<Void> readyFuture = new CompletableFuture<>();
+  private final ConcurrentHashMap<String, LongAdder> telemetryCounts = new ConcurrentHashMap<>();
 
   private final List<Consumer<ChangeEvent>> changeListeners = new CopyOnWriteArrayList<>();
   private final List<Consumer<Throwable>> errorListeners = new CopyOnWriteArrayList<>();
 
   private ScheduledExecutorService scheduler;
+  private ScheduledExecutorService telemetryScheduler;
   private Thread sseThread;
 
   private PallattuFlagsClient(Builder builder) {
@@ -67,6 +75,8 @@ public final class PallattuFlagsClient implements AutoCloseable {
     this.requestTimeout = builder.requestTimeout;
     this.reconnectBaseDelay = builder.reconnectBaseDelay;
     this.reconnectMaxDelay = builder.reconnectMaxDelay;
+    this.telemetryEnabled = builder.telemetryEnabled;
+    this.telemetryFlushInterval = builder.telemetryFlushInterval;
     this.httpClient = builder.httpClient != null
         ? builder.httpClient
         : HttpClient.newBuilder().connectTimeout(this.requestTimeout).build();
@@ -121,6 +131,24 @@ public final class PallattuFlagsClient implements AutoCloseable {
       this.sseThread = new Thread(this::runSseLoop, "pallattu-flags-sse");
       this.sseThread.setDaemon(true);
       this.sseThread.start();
+    }
+    if (telemetryEnabled && telemetryFlushInterval.toMillis() > 0) {
+      this.telemetryScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "pallattu-flags-telemetry");
+        t.setDaemon(true);
+        return t;
+      });
+      long intervalMs = telemetryFlushInterval.toMillis();
+      this.telemetryScheduler.scheduleWithFixedDelay(
+          () -> {
+            if (!closed.get()) {
+              flushTelemetry();
+            }
+          },
+          intervalMs,
+          intervalMs,
+          TimeUnit.MILLISECONDS
+      );
     }
   }
 
@@ -207,35 +235,136 @@ public final class PallattuFlagsClient implements AutoCloseable {
       String flagKey, boolean defaultValue, EvaluationContext context
   ) {
     FlagEvaluator eval = evaluatorRef.get();
-    return eval == null ? notReady(flagKey, defaultValue) : eval.evaluateBoolean(flagKey, defaultValue, context);
+    if (eval == null) {
+      return notReady(flagKey, defaultValue);
+    }
+    EvaluationDetails<Boolean> res = eval.evaluateBoolean(flagKey, defaultValue, context);
+    recordTelemetry(res);
+    return res;
   }
 
   public EvaluationDetails<String> evaluateString(
       String flagKey, String defaultValue, EvaluationContext context
   ) {
     FlagEvaluator eval = evaluatorRef.get();
-    return eval == null ? notReady(flagKey, defaultValue) : eval.evaluateString(flagKey, defaultValue, context);
+    if (eval == null) {
+      return notReady(flagKey, defaultValue);
+    }
+    EvaluationDetails<String> res = eval.evaluateString(flagKey, defaultValue, context);
+    recordTelemetry(res);
+    return res;
   }
 
   public EvaluationDetails<Double> evaluateNumber(
       String flagKey, double defaultValue, EvaluationContext context
   ) {
     FlagEvaluator eval = evaluatorRef.get();
-    return eval == null ? notReady(flagKey, defaultValue) : eval.evaluateNumber(flagKey, defaultValue, context);
+    if (eval == null) {
+      return notReady(flagKey, defaultValue);
+    }
+    EvaluationDetails<Double> res = eval.evaluateNumber(flagKey, defaultValue, context);
+    recordTelemetry(res);
+    return res;
   }
 
   public EvaluationDetails<Integer> evaluateInteger(
       String flagKey, int defaultValue, EvaluationContext context
   ) {
     FlagEvaluator eval = evaluatorRef.get();
-    return eval == null ? notReady(flagKey, defaultValue) : eval.evaluateInteger(flagKey, defaultValue, context);
+    if (eval == null) {
+      return notReady(flagKey, defaultValue);
+    }
+    EvaluationDetails<Integer> res = eval.evaluateInteger(flagKey, defaultValue, context);
+    recordTelemetry(res);
+    return res;
   }
 
   public EvaluationDetails<Object> evaluateObject(
       String flagKey, Object defaultValue, EvaluationContext context
   ) {
     FlagEvaluator eval = evaluatorRef.get();
-    return eval == null ? notReady(flagKey, defaultValue) : eval.evaluateObject(flagKey, defaultValue, context);
+    if (eval == null) {
+      return notReady(flagKey, defaultValue);
+    }
+    EvaluationDetails<Object> res = eval.evaluateObject(flagKey, defaultValue, context);
+    recordTelemetry(res);
+    return res;
+  }
+
+  public boolean flushTelemetry() {
+    if (serverUrl == null || serverUrl.isEmpty() || telemetryCounts.isEmpty()) {
+      return false;
+    }
+    Map<String, Long> snapshot = new LinkedHashMap<>();
+    for (String key : telemetryCounts.keySet()) {
+      LongAdder adder = telemetryCounts.get(key);
+      if (adder != null) {
+        long count = adder.sumThenReset();
+        if (count > 0) {
+          snapshot.put(key, count);
+        }
+      }
+    }
+    if (snapshot.isEmpty()) {
+      return false;
+    }
+
+    List<Map<String, Object>> items = new ArrayList<>(snapshot.size());
+    for (Map.Entry<String, Long> entry : snapshot.entrySet()) {
+      int sep = entry.getKey().indexOf('\0');
+      if (sep <= 0) {
+        continue;
+      }
+      Map<String, Object> item = new LinkedHashMap<>();
+      item.put("flagKey", entry.getKey().substring(0, sep));
+      item.put("variant", entry.getKey().substring(sep + 1));
+      item.put("count", entry.getValue());
+      items.add(item);
+    }
+
+    try {
+      String body = SimpleJson.stringify(Map.of("evaluations", items));
+      HttpRequest.Builder req = HttpRequest.newBuilder()
+          .uri(URI.create(serverUrl + "/api/v1/sync/telemetry"))
+          .timeout(requestTimeout)
+          .header("Content-Type", "application/json")
+          .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+      if (apiKey != null && !apiKey.isEmpty()) {
+        req.header("Authorization", "Bearer " + apiKey);
+      }
+      HttpResponse<String> response = httpClient.send(
+          req.build(),
+          HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
+      );
+      if (response.statusCode() < 200 || response.statusCode() >= 300) {
+        restoreTelemetry(snapshot);
+        return false;
+      }
+      return true;
+    } catch (Exception ex) {
+      restoreTelemetry(snapshot);
+      return false;
+    }
+  }
+
+  private void recordTelemetry(EvaluationDetails<?> details) {
+    if (!telemetryEnabled || details.variant() == null) {
+      return;
+    }
+    String key = details.flagKey() + "\0" + details.variant();
+    if (!telemetryCounts.containsKey(key) && telemetryCounts.size() >= 10_000) {
+      return;
+    }
+    telemetryCounts.computeIfAbsent(key, ignored -> new LongAdder()).increment();
+  }
+
+  private void restoreTelemetry(Map<String, Long> snapshot) {
+    for (Map.Entry<String, Long> entry : snapshot.entrySet()) {
+      if (!telemetryCounts.containsKey(entry.getKey()) && telemetryCounts.size() >= 10_000) {
+        continue;
+      }
+      telemetryCounts.computeIfAbsent(entry.getKey(), ignored -> new LongAdder()).add(entry.getValue());
+    }
   }
 
   public boolean getBooleanValue(String flagKey, boolean defaultValue, EvaluationContext context) {
@@ -364,9 +493,15 @@ public final class PallattuFlagsClient implements AutoCloseable {
 
   @Override
   public void close() {
+    if (telemetryEnabled && !telemetryCounts.isEmpty()) {
+      flushTelemetry();
+    }
     closed.set(true);
     if (scheduler != null) {
       scheduler.shutdownNow();
+    }
+    if (telemetryScheduler != null) {
+      telemetryScheduler.shutdownNow();
     }
     if (sseThread != null) {
       sseThread.interrupt();
@@ -383,6 +518,8 @@ public final class PallattuFlagsClient implements AutoCloseable {
     private Duration requestTimeout = Duration.ofSeconds(5);
     private Duration reconnectBaseDelay = Duration.ofSeconds(1);
     private Duration reconnectMaxDelay = Duration.ofSeconds(30);
+    private boolean telemetryEnabled = false;
+    private Duration telemetryFlushInterval = Duration.ofSeconds(30);
     private HttpClient httpClient;
     private boolean autoStart = true;
 
@@ -433,6 +570,16 @@ public final class PallattuFlagsClient implements AutoCloseable {
 
     public Builder autoStart(boolean autoStart) {
       this.autoStart = autoStart;
+      return this;
+    }
+
+    public Builder telemetryEnabled(boolean telemetryEnabled) {
+      this.telemetryEnabled = telemetryEnabled;
+      return this;
+    }
+
+    public Builder telemetryFlushInterval(Duration telemetryFlushInterval) {
+      this.telemetryFlushInterval = telemetryFlushInterval;
       return this;
     }
 

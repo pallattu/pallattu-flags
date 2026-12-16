@@ -32,6 +32,7 @@ export interface UiEnvironment {
   key: string;
   name: string;
   revision: string;
+  requireApproval?: boolean;
   document: UiFlagsDocument;
   updatedAt: string;
 }
@@ -54,7 +55,50 @@ export interface UiAuditEntry {
   action: string;
   target: string;
   details: Record<string, unknown>;
+  prevHash?: string;
+  entryHash?: string;
   createdAt: string;
+}
+
+export interface UiAuditVerification {
+  valid: boolean;
+  checked: number;
+  brokenAtId?: number;
+}
+
+export interface UiWebhookRecord {
+  id: string;
+  environmentId: string;
+  name: string;
+  url: string;
+  events: string[];
+  enabled: boolean;
+  hasSecret: boolean;
+  createdAt: string;
+  secret?: string;
+}
+
+export interface UiWebhookDelivery {
+  id: number;
+  webhookId: string;
+  event: string;
+  statusCode: number | null;
+  success: boolean;
+  attempt: number;
+  error: string | null;
+  createdAt: string;
+}
+
+export interface UiScheduledChange {
+  id: string;
+  environmentId: string;
+  title: string;
+  executeAt: string;
+  status: "pending" | "executed" | "cancelled" | "failed";
+  createdBy: string;
+  createdAt: string;
+  executedAt: string | null;
+  error: string | null;
 }
 
 export interface UiEvaluationResult {
@@ -251,11 +295,122 @@ export class AdminApiClient {
     return res.results;
   }
 
-  async listAudit(envId: string): Promise<UiAuditEntry[]> {
+  async listAudit(
+    envId: string,
+    filter?: { actor?: string; action?: string; target?: string }
+  ): Promise<UiAuditEntry[]> {
+    const params = new URLSearchParams({ environmentId: envId, limit: "50" });
+    if (filter?.actor) params.set("actor", filter.actor);
+    if (filter?.action) params.set("action", filter.action);
+    if (filter?.target) params.set("target", filter.target);
     const res = await this.request<{ entries: UiAuditEntry[] }>(
-      `/api/v1/admin/audit?environmentId=${encodeURIComponent(envId)}&limit=50`
+      `/api/v1/admin/audit?${params.toString()}`
     );
     return res.entries;
+  }
+
+  async verifyAudit(): Promise<UiAuditVerification> {
+    return this.request<UiAuditVerification>("/api/v1/admin/audit/verify");
+  }
+
+  async exportAuditCsv(
+    envId: string,
+    filter?: { actor?: string; action?: string; target?: string }
+  ): Promise<string> {
+    const params = new URLSearchParams({ environmentId: envId, limit: "200", format: "csv" });
+    if (filter?.actor) params.set("actor", filter.actor);
+    if (filter?.action) params.set("action", filter.action);
+    if (filter?.target) params.set("target", filter.target);
+    const headers: Record<string, string> = {};
+    if (this.adminToken) {
+      headers.Authorization = `Bearer ${this.adminToken}`;
+    }
+    const res = await this.fetchFn(`${this.baseUrl}/api/v1/admin/audit?${params.toString()}`, {
+      headers,
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return res.text();
+  }
+
+  async updateEnvironmentSettings(
+    envId: string,
+    requireApproval: boolean
+  ): Promise<UiEnvironment> {
+    const res = await this.request<{ environment: UiEnvironment }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/settings`,
+      { method: "PATCH", body: JSON.stringify({ requireApproval }) }
+    );
+    return res.environment;
+  }
+
+  async promoteEnvironment(
+    sourceEnvId: string,
+    targetEnvironmentId: string,
+    title?: string
+  ): Promise<{ mode: "applied" | "change_request"; environment?: UiEnvironment; changeRequest?: UiChangeRequestRecord }> {
+    return this.request(
+      `/api/v1/admin/environments/${encodeURIComponent(sourceEnvId)}/promote`,
+      { method: "POST", body: JSON.stringify({ targetEnvironmentId, title }) }
+    );
+  }
+
+  async listWebhooks(envId: string): Promise<UiWebhookRecord[]> {
+    const res = await this.request<{ webhooks: UiWebhookRecord[] }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/webhooks`
+    );
+    return res.webhooks;
+  }
+
+  async createWebhook(envId: string, name: string, url: string): Promise<UiWebhookRecord> {
+    const res = await this.request<{ webhook: UiWebhookRecord }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/webhooks`,
+      { method: "POST", body: JSON.stringify({ name, url }) }
+    );
+    return res.webhook;
+  }
+
+  async deleteWebhook(envId: string, webhookId: string): Promise<void> {
+    await this.request(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/webhooks/${encodeURIComponent(webhookId)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  async testWebhook(envId: string, webhookId: string): Promise<UiWebhookDelivery> {
+    const res = await this.request<{ delivery: UiWebhookDelivery }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/webhooks/${encodeURIComponent(webhookId)}/test`,
+      { method: "POST" }
+    );
+    return res.delivery;
+  }
+
+  async listSchedules(envId: string): Promise<UiScheduledChange[]> {
+    const res = await this.request<{ schedules: UiScheduledChange[] }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/schedules`
+    );
+    return res.schedules;
+  }
+
+  async createSchedule(
+    envId: string,
+    title: string,
+    executeAt: string,
+    document: UiFlagsDocument
+  ): Promise<UiScheduledChange> {
+    const res = await this.request<{ schedule: UiScheduledChange }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/schedules`,
+      { method: "POST", body: JSON.stringify({ title, executeAt, document }) }
+    );
+    return res.schedule;
+  }
+
+  async cancelSchedule(envId: string, scheduleId: string): Promise<void> {
+    await this.request(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/schedules/${encodeURIComponent(scheduleId)}`,
+      { method: "DELETE" }
+    );
   }
 
   async listRevisions(envId: string): Promise<UiRevisionRecord[]> {

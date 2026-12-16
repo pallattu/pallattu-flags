@@ -17,6 +17,8 @@ public class PallattuFlagsProperties {
   private String localFile;
   private Duration pollInterval = Duration.ofSeconds(30);
   private Duration requestTimeout = Duration.ofSeconds(5);
+  private boolean telemetryEnabled = false;
+  private Duration telemetryFlushInterval = Duration.ofSeconds(30);
   private boolean registerGlobalOpenFeature = true;
 
   public boolean isEnabled() {
@@ -73,6 +75,22 @@ public class PallattuFlagsProperties {
 
   public void setRequestTimeout(Duration requestTimeout) {
     this.requestTimeout = requestTimeout;
+  }
+
+  public boolean isTelemetryEnabled() {
+    return telemetryEnabled;
+  }
+
+  public void setTelemetryEnabled(boolean telemetryEnabled) {
+    this.telemetryEnabled = telemetryEnabled;
+  }
+
+  public Duration getTelemetryFlushInterval() {
+    return telemetryFlushInterval;
+  }
+
+  public void setTelemetryFlushInterval(Duration telemetryFlushInterval) {
+    this.telemetryFlushInterval = telemetryFlushInterval;
   }
 
   public boolean isRegisterGlobalOpenFeature() {

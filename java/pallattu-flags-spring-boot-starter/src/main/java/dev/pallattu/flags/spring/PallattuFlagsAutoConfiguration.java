@@ -44,7 +44,9 @@ public class PallattuFlagsAutoConfiguration {
   ) throws IOException {
     PallattuFlagsClient.Builder builder = PallattuFlagsClient.builder()
         .pollInterval(properties.getPollInterval())
-        .requestTimeout(properties.getRequestTimeout());
+        .requestTimeout(properties.getRequestTimeout())
+        .telemetryEnabled(properties.isTelemetryEnabled())
+        .telemetryFlushInterval(properties.getTelemetryFlushInterval());
 
     if (properties.getLocalFile() != null && !properties.getLocalFile().isBlank()) {
       String json = readLocalConfig(properties.getLocalFile(), resourceLoader);

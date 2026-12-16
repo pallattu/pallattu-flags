@@ -144,7 +144,16 @@
     <section id="panel-audit" class="panel" hidden>
       <div class="panel-header">
         <h2 id="audit-caption">Audit Log</h2>
+        <div class="inline-form">
+          <input id="audit-actor-filter" type="text" placeholder="Filter actor">
+          <input id="audit-action-filter" type="text" placeholder="Filter action">
+          <input id="audit-target-filter" type="text" placeholder="Filter target">
+          <button type="button" id="audit-filter-btn" class="btn small">Filter</button>
+          <button type="button" id="audit-verify-btn" class="btn small">Verify Chain</button>
+          <button type="button" id="audit-export-csv-btn" class="btn small">Export CSV</button>
+        </div>
       </div>
+      <p id="audit-verify-status" class="status-banner" hidden></p>
       <div tabindex="0" role="region" aria-labelledby="audit-caption" class="table-wrapper">
         <table class="audit-table">
           <thead>
@@ -163,6 +172,20 @@
 
     <section id="panel-governance" class="panel" hidden>
       <div class="panel-header">
+        <h2>Environment Protection &amp; Promotion</h2>
+        <div class="inline-form">
+          <label class="control-group" style="flex-direction:row;align-items:center;gap:0.4rem">
+            <input id="env-require-approval-toggle" type="checkbox">
+            <span>Require Change Request approval (4-eyes)</span>
+          </label>
+          <form id="promote-form" class="inline-form">
+            <select id="promote-target-select" aria-label="Target environment"></select>
+            <button type="submit" class="btn small primary">Promote All Flags</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel-header" style="margin-top:1.25rem">
         <h2 id="cr-caption">Change Requests &amp; Approvals</h2>
         <form id="create-cr-form" class="inline-form">
           <input id="cr-title-input" type="text" placeholder="Change request title" required>
@@ -216,6 +239,55 @@
             </tr>
           </thead>
           <tbody id="telemetry-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel-header" style="margin-top:1.25rem">
+        <h2 id="schedules-caption">Scheduled Changes</h2>
+        <form id="create-schedule-form" class="inline-form">
+          <input id="schedule-title-input" type="text" placeholder="Schedule title" required>
+          <input id="schedule-at-input" type="text" placeholder="ISO timestamp (e.g. 2026-12-31T00:00:00Z)" required>
+          <button type="submit" class="btn small primary">Schedule (from JSON Sync)</button>
+        </form>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="schedules-caption" class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Execute At</th>
+              <th>Status</th>
+              <th>Author</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="schedules-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel-header" style="margin-top:1.25rem">
+        <h2 id="webhooks-caption">Outbound Webhooks</h2>
+        <form id="create-webhook-form" class="inline-form">
+          <input id="webhook-name-input" type="text" placeholder="Webhook name" required>
+          <input id="webhook-url-input" type="url" placeholder="https://hooks.example.com/flags" required>
+          <button type="submit" class="btn small primary">Add Webhook</button>
+        </form>
+      </div>
+      <div id="webhook-secret-box" class="secret-box" hidden>
+        <strong>Copy signing secret now (shown once):</strong>
+        <code id="webhook-secret-value"></code>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="webhooks-caption" class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>URL</th>
+              <th>Events</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="webhooks-tbody"></tbody>
         </table>
       </div>
     </section>
