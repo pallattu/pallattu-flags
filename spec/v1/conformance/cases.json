@@ -1,0 +1,707 @@
+{
+  "schemaVersion": "1.0",
+  "document": {
+    "schemaVersion": "1.0",
+    "revision": "rev-conformance-1",
+    "updatedAt": "2026-12-15T00:00:00Z",
+    "segments": {
+      "beta-orgs": {
+        "conditions": [
+          { "attribute": "org.plan", "operator": "in", "value": ["enterprise", "growth"] },
+          { "attribute": "user.betaOptIn", "operator": "eq", "value": true }
+        ]
+      },
+      "internal-staff": {
+        "conditions": [
+          { "attribute": "email", "operator": "endsWith", "value": "@pallattu.dev" }
+        ]
+      }
+    },
+    "flags": {
+      "bool-default": {
+        "type": "boolean",
+        "state": "ENABLED",
+        "variants": { "on": true, "off": false },
+        "defaultVariant": "off",
+        "metadata": { "owner": "core-platform", "tier": 1 }
+      },
+      "bool-disabled-default": {
+        "type": "boolean",
+        "state": "DISABLED",
+        "variants": { "on": true, "off": false },
+        "defaultVariant": "on"
+      },
+      "string-disabled-variant": {
+        "type": "string",
+        "state": "DISABLED",
+        "variants": { "v1": "classic", "v2": "modern", "maint": "maintenance" },
+        "defaultVariant": "v2",
+        "disabledVariant": "maint"
+      },
+      "number-limit": {
+        "type": "number",
+        "state": "ENABLED",
+        "variants": { "standard": 100, "elevated": 500, "unlimited": 10000 },
+        "defaultVariant": "standard",
+        "rules": [
+          {
+            "id": "rule-lt-check",
+            "conditions": [
+              { "attribute": "score", "operator": "lt", "value": 10 }
+            ],
+            "variant": "standard"
+          },
+          {
+            "id": "rule-gte-check",
+            "conditions": [
+              { "attribute": "score", "operator": "gte", "value": 90 },
+              { "attribute": "score", "operator": "lte", "value": 100 }
+            ],
+            "variant": "unlimited"
+          },
+          {
+            "id": "rule-gt-check",
+            "conditions": [
+              { "attribute": "score", "operator": "gt", "value": 50 }
+            ],
+            "variant": "elevated"
+          }
+        ]
+      },
+      "object-theme": {
+        "type": "object",
+        "state": "ENABLED",
+        "variants": {
+          "light": { "mode": "light", "accent": "#0f172a" },
+          "dark": { "mode": "dark", "accent": "#38bdf8" }
+        },
+        "defaultVariant": "light",
+        "rules": [
+          {
+            "id": "rule-neq-role",
+            "conditions": [
+              { "attribute": "role", "operator": "neq", "value": "guest" },
+              { "attribute": "prefersDark", "operator": "eq", "value": true }
+            ],
+            "variant": "dark"
+          }
+        ]
+      },
+      "string-operators": {
+        "type": "string",
+        "state": "ENABLED",
+        "variants": {
+          "staff": "staff-ui",
+          "beta": "beta-ui",
+          "regex": "regex-ui",
+          "tagMatch": "tag-ui",
+          "notTagMatch": "nottag-ui",
+          "prefix": "prefix-ui",
+          "noSubstring": "nosub-ui",
+          "fallback": "default-ui"
+        },
+        "defaultVariant": "fallback",
+        "rules": [
+          {
+            "id": "rule-segment-staff",
+            "segments": ["internal-staff"],
+            "variant": "staff"
+          },
+          {
+            "id": "rule-segment-plus-inline",
+            "segments": ["beta-orgs"],
+            "conditions": [
+              { "attribute": "region", "operator": "notIn", "value": ["cn", "ru"] }
+            ],
+            "variant": "beta"
+          },
+          {
+            "id": "rule-starts-with",
+            "conditions": [
+              { "attribute": "tenantId", "operator": "startsWith", "value": "ent-" }
+            ],
+            "variant": "prefix"
+          },
+          {
+            "id": "rule-array-contains",
+            "conditions": [
+              { "attribute": "roles", "operator": "contains", "value": "admin" }
+            ],
+            "variant": "tagMatch"
+          },
+          {
+            "id": "rule-string-not-contains",
+            "conditions": [
+              { "attribute": "userAgent", "operator": "contains", "value": "Chrome" },
+              { "attribute": "userAgent", "operator": "notContains", "value": "Headless" }
+            ],
+            "variant": "noSubstring"
+          },
+          {
+            "id": "rule-regex",
+            "conditions": [
+              { "attribute": "ticket", "operator": "matches", "value": "^JIRA-[0-9]{3,}$" }
+            ],
+            "variant": "regex"
+          },
+          {
+            "id": "rule-array-not-contains",
+            "conditions": [
+              { "attribute": "blocked", "operator": "exists", "value": true },
+              { "attribute": "blocked", "operator": "notContains", "value": "checkout" }
+            ],
+            "variant": "notTagMatch"
+          }
+        ]
+      },
+      "semver-gate": {
+        "type": "boolean",
+        "state": "ENABLED",
+        "variants": { "on": true, "off": false },
+        "defaultVariant": "off",
+        "rules": [
+          {
+            "id": "exact-patch",
+            "conditions": [
+              { "attribute": "appVersion", "operator": "semverEq", "value": "1.2.3" }
+            ],
+            "variant": "on"
+          },
+          {
+            "id": "range-gte-lt",
+            "conditions": [
+              { "attribute": "appVersion", "operator": "semverGte", "value": "2.0.0" },
+              { "attribute": "appVersion", "operator": "semverLt", "value": "3.0.0" }
+            ],
+            "variant": "on"
+          },
+          {
+            "id": "gt-and-lte",
+            "conditions": [
+              { "attribute": "appVersion", "operator": "semverGt", "value": "3.1.0-alpha.1" },
+              { "attribute": "appVersion", "operator": "semverLte", "value": "3.1.0" }
+            ],
+            "variant": "on"
+          }
+        ]
+      },
+      "dotted-precedence": {
+        "type": "string",
+        "state": "ENABLED",
+        "variants": { "literal": "from-literal", "nested": "from-nested", "none": "none" },
+        "defaultVariant": "none",
+        "rules": [
+          {
+            "conditions": [
+              { "attribute": "user.tier", "operator": "eq", "value": "vip" }
+            ],
+            "variant": "literal"
+          },
+          {
+            "conditions": [
+              { "attribute": "user.tier", "operator": "eq", "value": "pro" }
+            ],
+            "variant": "nested"
+          }
+        ]
+      },
+      "exists-check": {
+        "type": "boolean",
+        "state": "ENABLED",
+        "variants": { "on": true, "off": false },
+        "defaultVariant": "off",
+        "rules": [
+          {
+            "conditions": [
+              { "attribute": "coupon", "operator": "exists", "value": false }
+            ],
+            "variant": "on"
+          }
+        ]
+      },
+      "rollout-50-50": {
+        "type": "string",
+        "state": "ENABLED",
+        "variants": { "control": "control", "treatment": "treatment", "fallback": "fallback" },
+        "defaultVariant": "fallback",
+        "rules": [
+          {
+            "id": "split-50-50",
+            "rollout": {
+              "allocations": [
+                { "variant": "control", "weight": 50000 },
+                { "variant": "treatment", "weight": 50000 }
+              ]
+            }
+          }
+        ]
+      },
+      "rollout-partial-custom-salt": {
+        "type": "string",
+        "state": "ENABLED",
+        "variants": { "a": "variant-a", "default": "variant-default" },
+        "defaultVariant": "default",
+        "rules": [
+          {
+            "id": "split-partial",
+            "rollout": {
+              "salt": "custom-exp-2026",
+              "bucketBy": "account.id",
+              "allocations": [
+                { "variant": "a", "weight": 25000 }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "boolean static default with metadata",
+      "flagKey": "bool-default",
+      "flagType": "boolean",
+      "defaultValue": true,
+      "context": { "targetingKey": "u-1" },
+      "expected": {
+        "flagKey": "bool-default",
+        "value": false,
+        "variant": "off",
+        "reason": "STATIC",
+        "flagMetadata": { "owner": "core-platform", "tier": 1 }
+      }
+    },
+    {
+      "name": "disabled flag uses defaultVariant when disabledVariant omitted",
+      "flagKey": "bool-disabled-default",
+      "flagType": "boolean",
+      "defaultValue": false,
+      "context": {},
+      "expected": {
+        "flagKey": "bool-disabled-default",
+        "value": true,
+        "variant": "on",
+        "reason": "DISABLED"
+      }
+    },
+    {
+      "name": "disabled flag prefers disabledVariant",
+      "flagKey": "string-disabled-variant",
+      "flagType": "string",
+      "defaultValue": "fallback",
+      "context": {},
+      "expected": {
+        "flagKey": "string-disabled-variant",
+        "value": "maintenance",
+        "variant": "maint",
+        "reason": "DISABLED"
+      }
+    },
+    {
+      "name": "missing flag returns FLAG_NOT_FOUND",
+      "flagKey": "does-not-exist",
+      "flagType": "boolean",
+      "defaultValue": true,
+      "context": {},
+      "expected": {
+        "flagKey": "does-not-exist",
+        "value": true,
+        "reason": "ERROR",
+        "errorCode": "FLAG_NOT_FOUND"
+      }
+    },
+    {
+      "name": "type mismatch returns TYPE_MISMATCH",
+      "flagKey": "number-limit",
+      "flagType": "string",
+      "defaultValue": "bad",
+      "context": {},
+      "expected": {
+        "flagKey": "number-limit",
+        "value": "bad",
+        "reason": "ERROR",
+        "errorCode": "TYPE_MISMATCH"
+      }
+    },
+    {
+      "name": "number lt rule match",
+      "flagKey": "number-limit",
+      "flagType": "number",
+      "defaultValue": 0,
+      "context": { "score": 5 },
+      "expected": {
+        "flagKey": "number-limit",
+        "value": 100,
+        "variant": "standard",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "number gte and lte inclusive match",
+      "flagKey": "number-limit",
+      "flagType": "number",
+      "defaultValue": 0,
+      "context": { "score": 100 },
+      "expected": {
+        "flagKey": "number-limit",
+        "value": 10000,
+        "variant": "unlimited",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "number gt rule match",
+      "flagKey": "number-limit",
+      "flagType": "number",
+      "defaultValue": 0,
+      "context": { "score": 65 },
+      "expected": {
+        "flagKey": "number-limit",
+        "value": 500,
+        "variant": "elevated",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "number rules miss falls back to DEFAULT",
+      "flagKey": "number-limit",
+      "flagType": "number",
+      "defaultValue": 0,
+      "context": { "score": 25 },
+      "expected": {
+        "flagKey": "number-limit",
+        "value": 100,
+        "variant": "standard",
+        "reason": "DEFAULT"
+      }
+    },
+    {
+      "name": "object flag neq and eq match",
+      "flagKey": "object-theme",
+      "flagType": "object",
+      "defaultValue": {},
+      "context": { "role": "member", "prefersDark": true },
+      "expected": {
+        "flagKey": "object-theme",
+        "value": { "mode": "dark", "accent": "#38bdf8" },
+        "variant": "dark",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "object flag neq blocks guest",
+      "flagKey": "object-theme",
+      "flagType": "object",
+      "defaultValue": {},
+      "context": { "role": "guest", "prefersDark": true },
+      "expected": {
+        "flagKey": "object-theme",
+        "value": { "mode": "light", "accent": "#0f172a" },
+        "variant": "light",
+        "reason": "DEFAULT"
+      }
+    },
+    {
+      "name": "segment endsWith matches internal staff first",
+      "flagKey": "string-operators",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": {
+        "email": "jacob@pallattu.dev",
+        "tenantId": "ent-1"
+      },
+      "expected": {
+        "flagKey": "string-operators",
+        "value": "staff-ui",
+        "variant": "staff",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "nested segment + notIn inline condition matches",
+      "flagKey": "string-operators",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": {
+        "org": { "plan": "enterprise" },
+        "user": { "betaOptIn": true },
+        "region": "us"
+      },
+      "expected": {
+        "flagKey": "string-operators",
+        "value": "beta-ui",
+        "variant": "beta",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "notIn excludes matching region",
+      "flagKey": "string-operators",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": {
+        "org": { "plan": "enterprise" },
+        "user": { "betaOptIn": true },
+        "region": "cn"
+      },
+      "expected": {
+        "flagKey": "string-operators",
+        "value": "default-ui",
+        "variant": "fallback",
+        "reason": "DEFAULT"
+      }
+    },
+    {
+      "name": "startsWith matches tenant prefix",
+      "flagKey": "string-operators",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "tenantId": "ent-acme" },
+      "expected": {
+        "flagKey": "string-operators",
+        "value": "prefix-ui",
+        "variant": "prefix",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "array contains matches element",
+      "flagKey": "string-operators",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "roles": ["viewer", "admin"] },
+      "expected": {
+        "flagKey": "string-operators",
+        "value": "tag-ui",
+        "variant": "tagMatch",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "string contains and notContains match",
+      "flagKey": "string-operators",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "userAgent": "Mozilla/5.0 Chrome/131.0" },
+      "expected": {
+        "flagKey": "string-operators",
+        "value": "nosub-ui",
+        "variant": "noSubstring",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "string notContains rejects headless",
+      "flagKey": "string-operators",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "userAgent": "HeadlessChrome/131.0" },
+      "expected": {
+        "flagKey": "string-operators",
+        "value": "default-ui",
+        "variant": "fallback",
+        "reason": "DEFAULT"
+      }
+    },
+    {
+      "name": "regex matches pattern",
+      "flagKey": "string-operators",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "ticket": "JIRA-404" },
+      "expected": {
+        "flagKey": "string-operators",
+        "value": "regex-ui",
+        "variant": "regex",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "exists true and array notContains match",
+      "flagKey": "string-operators",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "blocked": ["billing"] },
+      "expected": {
+        "flagKey": "string-operators",
+        "value": "nottag-ui",
+        "variant": "notTagMatch",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "semverEq exact match",
+      "flagKey": "semver-gate",
+      "flagType": "boolean",
+      "defaultValue": false,
+      "context": { "appVersion": "1.2.3" },
+      "expected": {
+        "flagKey": "semver-gate",
+        "value": true,
+        "variant": "on",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "semverGte and semverLt match 2.x",
+      "flagKey": "semver-gate",
+      "flagType": "boolean",
+      "defaultValue": false,
+      "context": { "appVersion": "2.4.0" },
+      "expected": {
+        "flagKey": "semver-gate",
+        "value": true,
+        "variant": "on",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "semver prerelease gt alpha.1 and lte release",
+      "flagKey": "semver-gate",
+      "flagType": "boolean",
+      "defaultValue": false,
+      "context": { "appVersion": "3.1.0-beta.2" },
+      "expected": {
+        "flagKey": "semver-gate",
+        "value": true,
+        "variant": "on",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "semver misses when out of range",
+      "flagKey": "semver-gate",
+      "flagType": "boolean",
+      "defaultValue": false,
+      "context": { "appVersion": "3.0.0" },
+      "expected": {
+        "flagKey": "semver-gate",
+        "value": false,
+        "variant": "off",
+        "reason": "DEFAULT"
+      }
+    },
+    {
+      "name": "literal dotted attribute key takes precedence over nested path",
+      "flagKey": "dotted-precedence",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": {
+        "user.tier": "vip",
+        "user": { "tier": "pro" }
+      },
+      "expected": {
+        "flagKey": "dotted-precedence",
+        "value": "from-literal",
+        "variant": "literal",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "nested path used when literal dotted key absent",
+      "flagKey": "dotted-precedence",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": {
+        "user": { "tier": "pro" }
+      },
+      "expected": {
+        "flagKey": "dotted-precedence",
+        "value": "from-nested",
+        "variant": "nested",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "exists false matches missing attribute",
+      "flagKey": "exists-check",
+      "flagType": "boolean",
+      "defaultValue": false,
+      "context": { "userId": "u-1" },
+      "expected": {
+        "flagKey": "exists-check",
+        "value": true,
+        "variant": "on",
+        "reason": "TARGETING_MATCH"
+      }
+    },
+    {
+      "name": "exists false does not match present attribute",
+      "flagKey": "exists-check",
+      "flagType": "boolean",
+      "defaultValue": false,
+      "context": { "coupon": "SAVE10" },
+      "expected": {
+        "flagKey": "exists-check",
+        "value": false,
+        "variant": "off",
+        "reason": "DEFAULT"
+      }
+    },
+    {
+      "name": "rollout falls back to default when targetingKey missing",
+      "flagKey": "rollout-50-50",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": {},
+      "expected": {
+        "flagKey": "rollout-50-50",
+        "value": "fallback",
+        "variant": "fallback",
+        "reason": "DEFAULT"
+      }
+    },
+    {
+      "name": "rollout 50-50 deterministic bucket into control",
+      "flagKey": "rollout-50-50",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "targetingKey": "user-1" },
+      "expected": {
+        "flagKey": "rollout-50-50",
+        "value": "control",
+        "variant": "control",
+        "reason": "SPLIT"
+      }
+    },
+    {
+      "name": "rollout 50-50 deterministic bucket into treatment",
+      "flagKey": "rollout-50-50",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "targetingKey": "user-2" },
+      "expected": {
+        "flagKey": "rollout-50-50",
+        "value": "treatment",
+        "variant": "treatment",
+        "reason": "SPLIT"
+      }
+    },
+    {
+      "name": "partial rollout with custom salt and bucketBy hits allocation",
+      "flagKey": "rollout-partial-custom-salt",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "account": { "id": "acct-15" } },
+      "expected": {
+        "flagKey": "rollout-partial-custom-salt",
+        "value": "variant-a",
+        "variant": "a",
+        "reason": "SPLIT"
+      }
+    },
+    {
+      "name": "partial rollout with custom salt and bucketBy falls through to default",
+      "flagKey": "rollout-partial-custom-salt",
+      "flagType": "string",
+      "defaultValue": "err",
+      "context": { "account": { "id": "acct-1" } },
+      "expected": {
+        "flagKey": "rollout-partial-custom-salt",
+        "value": "variant-default",
+        "variant": "default",
+        "reason": "DEFAULT"
+      }
+    }
+  ]
+}

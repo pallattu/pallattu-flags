@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pallattu.dev/schemas/flags-document.v1.schema.json",
+  "title": "Pallattu FlagsDocument v1",
+  "description": "Versioned ruleset document for self-hosted OpenFeature-compatible feature flag evaluation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "revision", "flags"],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "segments": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Segment"
+      }
+    },
+    "flags": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/FlagDefinition"
+      }
+    }
+  },
+  "$defs": {
+    "Operator": {
+      "type": "string",
+      "enum": [
+        "eq",
+        "neq",
+        "in",
+        "notIn",
+        "contains",
+        "notContains",
+        "startsWith",
+        "endsWith",
+        "gt",
+        "gte",
+        "lt",
+        "lte",
+        "semverEq",
+        "semverGt",
+        "semverGte",
+        "semverLt",
+        "semverLte",
+        "exists",
+        "matches"
+      ]
+    },
+    "Condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attribute", "operator"],
+      "properties": {
+        "attribute": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operator": {
+          "$ref": "#/$defs/Operator"
+        },
+        "value": {}
+      }
+    },
+    "Segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["conditions"],
+      "properties": {
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Condition"
+          }
+        }
+      }
+    },
+    "RolloutAllocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["variant", "weight"],
+      "properties": {
+        "variant": {
+          "type": "string",
+          "minLength": 1
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      }
+    },
+    "Rollout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allocations"],
+      "properties": {
+        "salt": {
+          "type": "string"
+        },
+        "bucketBy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allocations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/RolloutAllocation"
+          }
+        }
+      }
+    },
+    "TargetingRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [
+        { "required": ["variant"] },
+        { "required": ["rollout"] }
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Condition"
+          }
+        },
+        "variant": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rollout": {
+          "$ref": "#/$defs/Rollout"
+        }
+      }
+    },
+    "FlagMetadata": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["string", "number", "boolean"]
+      }
+    },
+    "FlagDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "state", "variants", "defaultVariant"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["boolean", "string", "number", "object"]
+        },
+        "state": {
+          "type": "string",
+          "enum": ["ENABLED", "DISABLED"]
+        },
+        "variants": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": true
+        },
+        "defaultVariant": {
+          "type": "string",
+          "minLength": 1
+        },
+        "disabledVariant": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {
+          "$ref": "#/$defs/FlagMetadata"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TargetingRule"
+          }
+        }
+      }
+    }
+  }
+}

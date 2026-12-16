@@ -12,6 +12,45 @@ Designed for teams that want to run feature flag infrastructure inside their own
 - **Safe client/server separation**: Backend SDKs (Spring Boot, Node.js) sync rulesets and evaluate locally in memory. Frontend SDKs (React, Angular) receive pre-evaluated flag values so internal targeting rules never leak to the browser.
 - **Deterministic cross-language evaluation**: All SDKs share a versioned flag schema, hashing specification, and golden conformance test suite.
 
+## Quick Start (`@pallattu/flags`)
+
+```ts
+import { PallattuFlagsClient } from "@pallattu/flags";
+
+const client = new PallattuFlagsClient({
+  initialDocument: {
+    schemaVersion: "1.0",
+    revision: "rev-1",
+    flags: {
+      "new-checkout": {
+        type: "boolean",
+        state: "ENABLED",
+        variants: { on: true, off: false },
+        defaultVariant: "off",
+        rules: [
+          {
+            conditions: [{ attribute: "plan", operator: "eq", value: "pro" }],
+            variant: "on"
+          }
+        ]
+      }
+    }
+  }
+});
+
+await client.ready();
+const enabled = client.getBooleanValue("new-checkout", false, {
+  targetingKey: "user-123",
+  plan: "pro"
+});
+```
+
+## Milestone Status
+
+- **F1 (Completed):** Flag Schema v1 (`spec/v1/flags-document.schema.json`), MurmurHash3 bucketing spec (`spec/v1/bucketing.md`), data-plane protocol (`spec/v1/protocol.md`), and golden conformance suite (`spec/v1/conformance/cases.json`).
+- **F2 (Completed):** Zero-dependency TypeScript core engine and sync client (`@pallattu/flags` in `packages/core`).
+- See [BACKLOG.md](BACKLOG.md) for the full roadmap (`F1` through `F10`).
+
 ## Planned Monorepo Layout
 
 - `spec/` - Versioned flag and targeting JSON schema, deterministic bucketing specification, and cross-language conformance test suite.

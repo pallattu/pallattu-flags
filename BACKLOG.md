@@ -1,0 +1,28 @@
+# Pallattu Flags Roadmap
+
+Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency core SDKs for Java/Spring Boot, Node.js, React, and Angular.
+
+- [x] **F1: Flag Schema v1, Bucketing Spec, OFREP Contract & Golden Conformance Suite (`spec/`)**
+  - Defined [spec/v1/flags-document.schema.json](spec/v1/flags-document.schema.json) (Draft 2020-12) covering `boolean`, `string`, `number`, and `object` flags, reusable segments, targeting rules, 19 comparison operators, and percentage rollouts.
+  - Specified deterministic MurmurHash3 x86 32-bit bucketing ([spec/v1/bucketing.md](spec/v1/bucketing.md)) and documented the Server Sync (HTTP + SSE) and OFREP (`/ofrep/v1`) data-plane contracts ([spec/v1/protocol.md](spec/v1/protocol.md)).
+  - Created a 33-case golden conformance test suite ([spec/v1/conformance/cases.json](spec/v1/conformance/cases.json)) covering flag types, disabled states, error codes, operators, segments, nested/literal context resolution, and deterministic rollouts.
+- [x] **F2: Zero-Dependency TypeScript Core Engine & Sync Client (`@pallattu/flags`)**
+  - Implemented pure-TS MurmurHash3 x86 32-bit hashing (`hash.ts`), SemVer 2.0.0 comparator (`semver.ts`), strict `FlagsDocument` v1 validator with explicit field paths (`validator.ts`), `FlagEvaluator` (`evaluator.ts`), and `PallattuFlagsClient` (`client.ts`) supporting static, HTTP polling (`ETag`/`304`), and SSE streaming with exponential backoff.
+  - Verified `"dependencies": {}` in [packages/core/package.json](packages/core/package.json), zero `node:*` imports in `packages/core/src/`, clean `tsc` ESM + `.d.ts` output, and 43/43 passing Vitest tests (`hash.test.ts`, `validator.test.ts`, `client.test.ts`, and 34 assertions in `conformance.test.ts`).
+- [ ] **F3: Zero-Dependency Browser Client (`@pallattu/flags-web`)**
+  - Implement a sub-5 KB gzipped browser client targeting OFREP (`/ofrep/v1`) and client evaluation endpoints, with `localStorage` caching to eliminate initial render flicker and SSE/polling refresh support.
+- [ ] **F4: OpenFeature TypeScript Providers & Framework SDKs**
+  - Build `@pallattu/flags-openfeature-server` and `@pallattu/flags-openfeature-web` wrapping the zero-dependency cores.
+  - Build `@pallattu/flags-react` (hooks and provider) and `@pallattu/flags-angular` (Signals API, structural directive, route guard, and standalone `APP_INITIALIZER` provider).
+- [ ] **F5: Zero-Dependency Java 17+ Core Engine & Conformance Parity (`java/pallattu-flags-core`)**
+  - Build pure-JDK 17+ `pallattu-flags-core` with zero third-party runtime dependencies, passing 100% of `spec/v1/conformance/cases.json`, plus `java.net.http.HttpClient` HTTP/SSE sync and atomic in-memory snapshots.
+- [ ] **F6: OpenFeature Java Provider & Spring Boot Starter**
+  - Build `pallattu-flags-openfeature` (`FeatureProvider` adapter) and `pallattu-flags-spring-boot-starter` (`application.yml` configuration, Spring Security context resolution, Actuator health indicator, Micrometer metrics, and `@FeatureGate` support).
+- [ ] **F7: Self-Hosted Control Plane, Ruleset Sync (HTTP/SSE) & OFREP API (`server/`)**
+  - Build a single-container self-hosted server supporting SQLite (zero-config local/small deployments) and PostgreSQL (`LISTEN/NOTIFY` multi-replica fan-out), project/environment/flag CRUD, API key scoping, audit logging, `/api/v1/sync/*`, and `/ofrep/v1/*`.
+- [ ] **F8: Self-Hosted Admin Web Console (`ui/`)**
+  - Build the web UI for managing projects, environments, flags, targeting rules, reusable segments, percentage rollouts, API keys, and audit logs.
+- [ ] **F9: Type-Safe Flag Codegen CLI & GitOps Import/Export (`packages/cli`)**
+  - Build a CLI that generates typed TypeScript definitions and Java records/enums from `FlagsDocument` v1 schemas, plus GitOps diff/import/export commands.
+- [ ] **F10: Cloud-Agnostic Deployment Kit, CI/CD & Release Workflows (`deploy/`, `.github/workflows/`)**
+  - Provide multi-arch Docker image, `docker-compose.yml`, Helm chart, AWS (ECS/App Runner) and GCP (Cloud Run) starter IaC, GitHub Actions CI for TypeScript and Java conformance, and npm/Maven/GHCR release pipelines.

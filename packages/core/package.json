@@ -1,0 +1,37 @@
+{
+  "name": "@pallattu/flags",
+  "version": "0.1.0",
+  "description": "Zero-dependency core feature flag evaluation engine and sync client for Pallattu Flags.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pallattu/pallattu-flags.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/pallattu/pallattu-flags",
+  "bugs": "https://github.com/pallattu/pallattu-flags/issues",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "author": "Jacob George",
+  "license": "MIT",
+  "dependencies": {}
+}

@@ -1,44 +1,45 @@
 # AGENTS.md
 
-Guidelines, layout, and guardrails for `pallattu/pallattu-flags`.
+Architectural boundaries, dependency constraints, and workflow rules for `pallattu/pallattu-flags`.
 
 ## Repository Layout
 
-- `spec/` - Versioned flag/rule JSON schema, deterministic bucketing spec, and golden conformance test vectors shared by Java and TypeScript SDKs.
+- `spec/` - Versioned flag/rule JSON schema, deterministic bucketing spec, API protocol docs, and golden conformance test vectors shared by Java and TypeScript SDKs.
 - `server/` - Self-hosted control plane, ruleset sync API (HTTP + SSE), and OFREP (`/ofrep/v1`) evaluation API.
-- `ui/` - Admin web console for managing projects, environments, flags, rules, API keys, and audit logs.
+- `ui/` - Admin web console for managing projects, environments, flags, targeting rules, API keys, and audit logs.
 - `packages/` - TypeScript/JavaScript monorepo packages published under `@pallattu/*`:
-  - `@pallattu/flags`
-  - `@pallattu/flags-web`
-  - `@pallattu/flags-openfeature-server`
-  - `@pallattu/flags-openfeature-web`
-  - `@pallattu/flags-react`
-  - `@pallattu/flags-angular`
+  - `@pallattu/flags` (`packages/core`)
+  - `@pallattu/flags-web` (`packages/web`)
+  - `@pallattu/flags-openfeature-server` (`packages/openfeature-server`)
+  - `@pallattu/flags-openfeature-web` (`packages/openfeature-web`)
+  - `@pallattu/flags-react` (`packages/react`)
+  - `@pallattu/flags-angular` (`packages/angular`)
+  - `@pallattu/flags-cli` (`packages/cli`)
 - `java/` - Maven multi-module build under `groupId: dev.pallattu` (Java 17+):
   - `pallattu-flags-core`
   - `pallattu-flags-openfeature`
   - `pallattu-flags-spring-boot-starter`
-- `deploy/` - Container definitions, `docker-compose.yml`, Helm charts, and cloud starter manifests (AWS, GCP, Kubernetes).
+- `deploy/` - Container definitions, `docker-compose.yml`, Helm charts, and starter cloud manifests (AWS, GCP, Kubernetes).
 
-## Architectural Guardrails
+## Module Boundaries & Dependency Policy
 
-1. **Zero runtime dependencies in cores**:
-   - `@pallattu/flags`, `@pallattu/flags-web`, and `pallattu-flags-core` must have zero third-party runtime dependencies.
-   - Use standard platform APIs (`fetch`, Web Streams, `java.net.http.HttpClient`, standard library primitives).
-2. **Thin OpenFeature and framework layers**:
-   - OpenFeature providers (`@pallattu/flags-openfeature-server`, `@pallattu/flags-openfeature-web`, `pallattu-flags-openfeature`) and framework integrations (`@pallattu/flags-react`, `@pallattu/flags-angular`, `pallattu-flags-spring-boot-starter`) wrap the core libraries rather than duplicating evaluation logic.
-3. **Cross-language conformance**:
-   - Every change to evaluation semantics, operators, or bucketing hashing must update `spec/` conformance tests and pass across both TypeScript and Java implementations.
-4. **Client vs. server security boundary**:
-   - Server SDKs evaluate full targeting rulesets locally in memory.
-   - Browser/client SDKs must evaluate via OFREP or pre-evaluated client endpoints so raw targeting rules, internal segments, and user identifiers are never exposed to browsers.
-5. **Resilience defaults**:
-   - SDKs must support local/offline configuration, stale cache fallback, and code-level default values so flag server outages never disrupt host applications.
+- **Zero third-party runtime dependencies in cores:** `@pallattu/flags`, `@pallattu/flags-web`, and `pallattu-flags-core` must keep `"dependencies": {}` (and zero third-party Maven runtime dependencies in Java). Use standard platform APIs only (`fetch`, `TextEncoder`, Web Streams, `java.net.http.HttpClient`, JDK 17+ standard library).
+- **Universal core runtime:** Keep `packages/core/src` free of Node-only imports (`node:fs`, `node:crypto`, `node:http`) so `@pallattu/flags` runs identically across Node 18+, Bun, Deno, browsers, and edge runtimes.
+- **One-way internal dependencies:** OpenFeature providers (`@pallattu/flags-openfeature-server`, `@pallattu/flags-openfeature-web`, `pallattu-flags-openfeature`) and framework packages (`@pallattu/flags-react`, `@pallattu/flags-angular`, `pallattu-flags-spring-boot-starter`) wrap the core libraries and must never duplicate evaluation logic or create reverse dependencies.
+- **Cross-language conformance parity:** Every change to flag schema, operators, or MurmurHash3 x86 32-bit bucketing in `spec/v1/` must update `spec/v1/conformance/cases.json` and pass across both TypeScript and Java implementations.
+- **Client vs. server security boundary:** Server SDKs sync rulesets and evaluate locally in memory. Browser SDKs must evaluate via OFREP or pre-evaluated client endpoints so raw targeting rules, internal segments, and user attributes never reach browser clients.
+- **Resilience defaults:** SDKs must support static/offline documents, stale snapshot fallback, and code-level defaults so control-plane outages never degrade host applications.
 
 ## Package & Publishing Conventions
 
-- **GitHub Organization**: `pallattu` (`https://github.com/pallattu/pallattu-flags`)
-- **npm scope**: `@pallattu` (prefix packages with `flags-` to avoid collisions with `pallattu-deck` packages such as `@pallattu/react` and `@pallattu/angular`)
-- **Maven coordinates**: `groupId` `dev.pallattu`, `artifactId` `pallattu-flags-*`, Java 17+ (`maven.compiler.release=17`)
-- **License**: MIT (`Copyright (c) 2026 Jacob George`)
-- **Commit style**: Clear, concise imperative commit messages describing the change directly.
+- **GitHub Organization:** `pallattu` (`https://github.com/pallattu/pallattu-flags`)
+- **npm scope:** `@pallattu` (prefix packages with `flags-` to avoid collisions with `pallattu-deck` packages such as `@pallattu/react` and `@pallattu/angular`)
+- **Maven coordinates:** `groupId` `dev.pallattu`, `artifactId` `pallattu-flags-*`, Java 17+ (`maven.compiler.release=17`)
+- **License:** MIT (`Copyright (c) 2026 Jacob George`)
+
+## Verification & Workflow
+
+- Before committing TypeScript changes, run `npm run typecheck && npm run build && npm test`.
+- Once `java/` is initialized, run `./mvnw -B verify` before committing Java changes.
+- Update `BACKLOG.md` and `README.md` as milestones ship.
+- Keep all prose, comments, and commit messages plain and concise without em dashes.
