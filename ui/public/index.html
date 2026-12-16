@@ -37,6 +37,7 @@
     <button type="button" class="tab-btn" data-tab="evaluator" aria-selected="false">Evaluator</button>
     <button type="button" class="tab-btn" data-tab="keys" aria-selected="false">API Keys</button>
     <button type="button" class="tab-btn" data-tab="audit" aria-selected="false">Audit Log</button>
+    <button type="button" class="tab-btn" data-tab="governance" aria-selected="false">Governance</button>
     <button type="button" class="tab-btn" data-tab="json" aria-selected="false">JSON Sync</button>
   </nav>
 
@@ -156,6 +157,65 @@
             </tr>
           </thead>
           <tbody id="audit-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-governance" class="panel" hidden>
+      <div class="panel-header">
+        <h2 id="cr-caption">Change Requests &amp; Approvals</h2>
+        <form id="create-cr-form" class="inline-form">
+          <input id="cr-title-input" type="text" placeholder="Change request title" required>
+          <button type="submit" class="btn primary">Submit Proposal (from JSON Sync)</button>
+        </form>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="cr-caption" class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Diff</th>
+              <th>Status</th>
+              <th>Author</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="cr-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel-header" style="margin-top:1.25rem">
+        <h2 id="revisions-caption">Revision History &amp; Rollback</h2>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="revisions-caption" class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Revision</th>
+              <th>Actor</th>
+              <th>Timestamp</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="revisions-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel-header" style="margin-top:1.25rem">
+        <h2 id="telemetry-caption">Usage &amp; Stale Flag Detection</h2>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="telemetry-caption" class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Flag Key</th>
+              <th>Evaluations</th>
+              <th>Variants</th>
+              <th>Last Evaluated</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="telemetry-tbody"></tbody>
         </table>
       </div>
     </section>

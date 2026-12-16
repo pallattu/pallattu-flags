@@ -7,6 +7,8 @@ dist-demo/
 ui/public/js/
 build/
 coverage/
+playwright-report/
+test-results/
 *.tsbuildinfo
 target/
 *.class

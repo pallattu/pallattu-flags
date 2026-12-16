@@ -7,10 +7,17 @@ import type {
   ApiKeyRecord,
   ApiKeyType,
   AuditEntry,
+  ChangeRequestDiff,
+  ChangeRequestRecord,
+  ChangeRequestStatus,
   CreatedApiKey,
   Environment,
+  FlagTelemetrySummary,
   Project,
+  RevisionRecord,
+  TelemetryBatchItem,
 } from "../types.js";
+import { buildTelemetrySummary, computeChangeRequestDiff } from "./helpers.js";
 import type { StorageAdapter } from "./interface.js";
 
 function sha256(value: string): string {
@@ -87,6 +94,37 @@ export class SqliteStorage implements StorageAdapter {
         target TEXT NOT NULL,
         details_json TEXT NOT NULL,
         created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS environment_revisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+        revision TEXT NOT NULL,
+        document_json TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS change_requests (
+        id TEXT PRIMARY KEY,
+        environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        proposed_document_json TEXT NOT NULL,
+        diff_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('open', 'approved', 'rejected')),
+        created_by TEXT NOT NULL,
+        reviewed_by TEXT,
+        created_at TEXT NOT NULL,
+        reviewed_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS flag_telemetry (
+        environment_id TEXT NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+        flag_key TEXT NOT NULL,
+        variant TEXT NOT NULL,
+        eval_count INTEGER NOT NULL DEFAULT 0,
+        last_evaluated_at TEXT NOT NULL,
+        PRIMARY KEY (environment_id, flag_key, variant)
       );
     `);
   }
@@ -240,6 +278,12 @@ export class SqliteStorage implements StorageAdapter {
         updatedAt
       );
 
+    this.db
+      .prepare(
+        "INSERT INTO environment_revisions (environment_id, revision, document_json, actor, created_at) VALUES (?, ?, ?, ?, ?)"
+      )
+      .run(id, revision, JSON.stringify(document), "system", updatedAt);
+
     return {
       id,
       projectId: input.projectId,
@@ -277,6 +321,12 @@ export class SqliteStorage implements StorageAdapter {
       throw new Error(`Environment "${environmentId}" not found.`);
     }
 
+    this.db
+      .prepare(
+        "INSERT INTO environment_revisions (environment_id, revision, document_json, actor, created_at) VALUES (?, ?, ?, ?, ?)"
+      )
+      .run(environmentId, revision, JSON.stringify(nextDoc), actor, updatedAt);
+
     await this.recordAudit({
       environmentId,
       actor,
@@ -293,6 +343,267 @@ export class SqliteStorage implements StorageAdapter {
       throw new Error(`Environment "${environmentId}" not found after save.`);
     }
     return env;
+  }
+
+  async listRevisions(environmentId: string, limit = 30): Promise<RevisionRecord[]> {
+    const safeLimit = Math.max(1, Math.min(100, limit));
+    const rows = this.db
+      .prepare(
+        "SELECT id, environment_id, revision, document_json, actor, created_at FROM environment_revisions WHERE environment_id = ? ORDER BY id DESC LIMIT ?"
+      )
+      .all(environmentId, safeLimit) as Array<{
+      id: number;
+      environment_id: string;
+      revision: string;
+      document_json: string;
+      actor: string;
+      created_at: string;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      environmentId: r.environment_id,
+      revision: r.revision,
+      document: JSON.parse(r.document_json) as FlagsDocument,
+      actor: r.actor,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async getRevision(environmentId: string, revision: string): Promise<RevisionRecord | null> {
+    const row = this.db
+      .prepare(
+        "SELECT id, environment_id, revision, document_json, actor, created_at FROM environment_revisions WHERE environment_id = ? AND revision = ? ORDER BY id DESC LIMIT 1"
+      )
+      .get(environmentId, revision) as
+      | {
+          id: number;
+          environment_id: string;
+          revision: string;
+          document_json: string;
+          actor: string;
+          created_at: string;
+        }
+      | undefined;
+
+    if (!row) {
+      return null;
+    }
+    return {
+      id: row.id,
+      environmentId: row.environment_id,
+      revision: row.revision,
+      document: JSON.parse(row.document_json) as FlagsDocument,
+      actor: row.actor,
+      createdAt: row.created_at,
+    };
+  }
+
+  async listChangeRequests(environmentId: string): Promise<ChangeRequestRecord[]> {
+    const rows = this.db
+      .prepare(
+        "SELECT id, environment_id, title, proposed_document_json, diff_json, status, created_by, reviewed_by, created_at, reviewed_at FROM change_requests WHERE environment_id = ? ORDER BY created_at DESC"
+      )
+      .all(environmentId) as Array<{
+      id: string;
+      environment_id: string;
+      title: string;
+      proposed_document_json: string;
+      diff_json: string;
+      status: ChangeRequestStatus;
+      created_by: string;
+      reviewed_by: string | null;
+      created_at: string;
+      reviewed_at: string | null;
+    }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      environmentId: r.environment_id,
+      title: r.title,
+      proposedDocument: JSON.parse(r.proposed_document_json) as FlagsDocument,
+      diff: JSON.parse(r.diff_json) as ChangeRequestDiff,
+      status: r.status,
+      createdBy: r.created_by,
+      reviewedBy: r.reviewed_by,
+      createdAt: r.created_at,
+      reviewedAt: r.reviewed_at,
+    }));
+  }
+
+  async createChangeRequest(input: {
+    environmentId: string;
+    title: string;
+    proposedDocument: FlagsDocument;
+    createdBy: string;
+  }): Promise<ChangeRequestRecord> {
+    const env = await this.getEnvironment(input.environmentId);
+    if (!env) {
+      throw new Error(`Environment "${input.environmentId}" not found.`);
+    }
+    const validated = assertValidFlagsDocument(input.proposedDocument);
+    const diff = computeChangeRequestDiff(env.document, validated);
+    const id = randomUUID();
+    const createdAt = new Date().toISOString();
+
+    this.db
+      .prepare(
+        "INSERT INTO change_requests (id, environment_id, title, proposed_document_json, diff_json, status, created_by, reviewed_by, created_at, reviewed_at) VALUES (?, ?, ?, ?, ?, 'open', ?, NULL, ?, NULL)"
+      )
+      .run(
+        id,
+        input.environmentId,
+        input.title,
+        JSON.stringify(validated),
+        JSON.stringify(diff),
+        input.createdBy,
+        createdAt
+      );
+
+    await this.recordAudit({
+      environmentId: input.environmentId,
+      actor: input.createdBy,
+      action: "changerequest.create",
+      target: id,
+      details: { title: input.title, diff },
+    });
+
+    return {
+      id,
+      environmentId: input.environmentId,
+      title: input.title,
+      proposedDocument: validated,
+      diff,
+      status: "open",
+      createdBy: input.createdBy,
+      reviewedBy: null,
+      createdAt,
+      reviewedAt: null,
+    };
+  }
+
+  async reviewChangeRequest(input: {
+    environmentId: string;
+    changeRequestId: string;
+    decision: Extract<ChangeRequestStatus, "approved" | "rejected">;
+    reviewedBy: string;
+  }): Promise<{ changeRequest: ChangeRequestRecord; environment?: Environment }> {
+    const row = this.db
+      .prepare(
+        "SELECT id, environment_id, title, proposed_document_json, diff_json, status, created_by, reviewed_by, created_at, reviewed_at FROM change_requests WHERE id = ? AND environment_id = ?"
+      )
+      .get(input.changeRequestId, input.environmentId) as
+      | {
+          id: string;
+          environment_id: string;
+          title: string;
+          proposed_document_json: string;
+          diff_json: string;
+          status: ChangeRequestStatus;
+          created_by: string;
+          reviewed_by: string | null;
+          created_at: string;
+          reviewed_at: string | null;
+        }
+      | undefined;
+
+    if (!row) {
+      throw new Error(`Change request "${input.changeRequestId}" not found.`);
+    }
+    if (row.status !== "open") {
+      throw new Error(`Change request "${input.changeRequestId}" is already ${row.status}.`);
+    }
+
+    const reviewedAt = new Date().toISOString();
+    const proposed = JSON.parse(row.proposed_document_json) as FlagsDocument;
+    let updatedEnv: Environment | undefined;
+
+    if (input.decision === "approved") {
+      updatedEnv = await this.saveEnvironmentDocument(
+        input.environmentId,
+        proposed,
+        input.reviewedBy,
+        "changerequest.approve",
+        input.changeRequestId
+      );
+    } else {
+      await this.recordAudit({
+        environmentId: input.environmentId,
+        actor: input.reviewedBy,
+        action: "changerequest.reject",
+        target: input.changeRequestId,
+        details: { title: row.title },
+      });
+    }
+
+    this.db
+      .prepare(
+        "UPDATE change_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?"
+      )
+      .run(input.decision, input.reviewedBy, reviewedAt, input.changeRequestId);
+
+    return {
+      changeRequest: {
+        id: row.id,
+        environmentId: row.environment_id,
+        title: row.title,
+        proposedDocument: proposed,
+        diff: JSON.parse(row.diff_json) as ChangeRequestDiff,
+        status: input.decision,
+        createdBy: row.created_by,
+        reviewedBy: input.reviewedBy,
+        createdAt: row.created_at,
+        reviewedAt,
+      },
+      environment: updatedEnv,
+    };
+  }
+
+  async recordEvaluations(environmentId: string, items: TelemetryBatchItem[]): Promise<void> {
+    if (items.length === 0) {
+      return;
+    }
+    const now = new Date().toISOString();
+    const stmt = this.db.prepare(`
+      INSERT INTO flag_telemetry (environment_id, flag_key, variant, eval_count, last_evaluated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (environment_id, flag_key, variant)
+      DO UPDATE SET
+        eval_count = flag_telemetry.eval_count + excluded.eval_count,
+        last_evaluated_at = excluded.last_evaluated_at
+    `);
+    for (const item of items) {
+      const count = typeof item.count === "number" && item.count > 0 ? Math.floor(item.count) : 1;
+      stmt.run(environmentId, item.flagKey, item.variant || "none", count, now);
+    }
+  }
+
+  async getTelemetry(environmentId: string, staleDays = 30): Promise<FlagTelemetrySummary[]> {
+    const env = await this.getEnvironment(environmentId);
+    if (!env) {
+      throw new Error(`Environment "${environmentId}" not found.`);
+    }
+    const rows = this.db
+      .prepare(
+        "SELECT flag_key, variant, eval_count, last_evaluated_at FROM flag_telemetry WHERE environment_id = ?"
+      )
+      .all(environmentId) as Array<{
+      flag_key: string;
+      variant: string;
+      eval_count: number;
+      last_evaluated_at: string;
+    }>;
+
+    return buildTelemetrySummary(
+      env.document,
+      rows.map((r) => ({
+        flagKey: r.flag_key,
+        variant: r.variant,
+        count: r.eval_count,
+        lastEvaluatedAt: r.last_evaluated_at,
+      })),
+      staleDays
+    );
   }
 
   async listApiKeys(environmentId: string): Promise<ApiKeyRecord[]> {

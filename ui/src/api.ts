@@ -64,6 +64,40 @@ export interface UiEvaluationResult {
   reason: string;
 }
 
+export interface UiRevisionRecord {
+  id: number;
+  environmentId: string;
+  revision: string;
+  actor: string;
+  createdAt: string;
+}
+
+export interface UiChangeRequestRecord {
+  id: string;
+  environmentId: string;
+  title: string;
+  status: "open" | "approved" | "rejected";
+  createdBy: string;
+  reviewedBy: string | null;
+  createdAt: string;
+  diff: {
+    addedFlags: string[];
+    removedFlags: string[];
+    modifiedFlags: string[];
+    addedSegments: string[];
+    removedSegments: string[];
+    modifiedSegments: string[];
+  };
+}
+
+export interface UiTelemetrySummary {
+  flagKey: string;
+  totalEvaluations: number;
+  variants: Record<string, number>;
+  lastEvaluatedAt: string | null;
+  stale: boolean;
+}
+
 export class AdminApiClient {
   private readonly baseUrl: string;
   private adminToken = "";
@@ -107,8 +141,10 @@ export class AdminApiClient {
     return data as T;
   }
 
-  async whoami(): Promise<{ role: string }> {
-    return this.request<{ role: string }>("/api/v1/admin/whoami");
+  async whoami(): Promise<{ role: string; actor?: string; authMode?: string }> {
+    return this.request<{ role: string; actor?: string; authMode?: string }>(
+      "/api/v1/admin/whoami"
+    );
   }
 
   async listProjects(): Promise<UiProject[]> {
@@ -220,5 +256,57 @@ export class AdminApiClient {
       `/api/v1/admin/audit?environmentId=${encodeURIComponent(envId)}&limit=50`
     );
     return res.entries;
+  }
+
+  async listRevisions(envId: string): Promise<UiRevisionRecord[]> {
+    const res = await this.request<{ revisions: UiRevisionRecord[] }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/revisions`
+    );
+    return res.revisions;
+  }
+
+  async rollback(envId: string, revision: string): Promise<UiEnvironment> {
+    const res = await this.request<{ environment: UiEnvironment }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/rollback`,
+      { method: "POST", body: JSON.stringify({ revision }) }
+    );
+    return res.environment;
+  }
+
+  async listChangeRequests(envId: string): Promise<UiChangeRequestRecord[]> {
+    const res = await this.request<{ changeRequests: UiChangeRequestRecord[] }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/change-requests`
+    );
+    return res.changeRequests;
+  }
+
+  async createChangeRequest(
+    envId: string,
+    title: string,
+    document: UiFlagsDocument
+  ): Promise<UiChangeRequestRecord> {
+    const res = await this.request<{ changeRequest: UiChangeRequestRecord }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/change-requests`,
+      { method: "POST", body: JSON.stringify({ title, document }) }
+    );
+    return res.changeRequest;
+  }
+
+  async reviewChangeRequest(
+    envId: string,
+    crId: string,
+    decision: "approve" | "reject"
+  ): Promise<{ environment?: UiEnvironment }> {
+    return this.request<{ environment?: UiEnvironment }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/change-requests/${encodeURIComponent(crId)}/${decision}`,
+      { method: "POST" }
+    );
+  }
+
+  async getTelemetry(envId: string): Promise<UiTelemetrySummary[]> {
+    const res = await this.request<{ telemetry: UiTelemetrySummary[] }>(
+      `/api/v1/admin/environments/${encodeURIComponent(envId)}/telemetry`
+    );
+    return res.telemetry;
   }
 }

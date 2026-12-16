@@ -91,21 +91,23 @@ npm run build:demo  # Build static site to dist-demo/
 ## Repository Layout
 
 - `spec/` - Flag Schema v1 (`spec/v1/flags-document.schema.json`), MurmurHash3 bucketing spec, API protocol docs, and golden conformance suite.
-- `server/` - Self-hosted control plane, ruleset sync API (`/api/v1/sync/*`), OFREP (`/ofrep/v1/*`), SQLite + PostgreSQL storage, RBAC, static snapshot export, and Prometheus `/metrics`.
-- `ui/` - Zero-dependency accessible Admin Web Console with visual rule and percentage rollout builder.
-- `site/` & `index.html` - Interactive docs and live playground site deployed to GitHub Pages.
-- `docs/` - Integration recipes (`docs/recipes.md`).
+- `server/` - Self-hosted control plane, ruleset sync API (`/api/v1/sync/*`), OFREP (`/ofrep/v1/*`), SQLite + PostgreSQL storage, RBAC + OIDC/JWT SSO (`OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URI`, `OIDC_HS256_SECRET`, `OIDC_ROLE_CLAIM`, `OIDC_ADMIN_GROUPS`, `OIDC_EDITOR_GROUPS`), revision history & rollback, change request approvals, evaluation telemetry / stale detection, static snapshot export, and Prometheus `/metrics`.
+- `ui/` - Zero-dependency accessible Admin Web Console with visual rule/rollout builder and Governance tab (Change Requests, Revisions/Rollback, Telemetry).
+- `site/` & `index.html` - Interactive docs and live playground site deployed to GitHub Pages (https://flags.pallattu.dev/).
+- `docs/` - Integration recipes ([docs/recipes.md](docs/recipes.md)) and benchmark evidence ([docs/release-evidence.md](docs/release-evidence.md)).
 - `examples/` - Minimal starter projects for Spring Boot, Node.js, React, and Angular.
 - `packages/` - TypeScript/JavaScript packages (`@pallattu/flags`, `@pallattu/flags-web`, `@pallattu/flags-openfeature-server`, `@pallattu/flags-openfeature-web`, `@pallattu/flags-react`, `@pallattu/flags-angular`, `@pallattu/flags-cli`).
 - `java/` - Java 17+ Maven modules under `dev.pallattu` (`pallattu-flags-core`, `pallattu-flags-openfeature`, `pallattu-flags-spring-boot-starter`).
 - `deploy/` - Multi-stage `Dockerfile`, `docker-compose.yml`, Helm chart (`deploy/helm/pallattu-flags`), AWS ECS Fargate (`deploy/aws`), and GCP Cloud Run (`deploy/gcp`).
 
-See [BACKLOG.md](BACKLOG.md) for the full milestone summary (`F1` through `F15`).
+See [BACKLOG.md](BACKLOG.md) for the full milestone summary (`F1` through `F18`) and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Verification
 
 ```sh
 npm run build && npm run typecheck && npm test && npm run build:demo
+npm run verify:bench
+npm run test:e2e
 cd java && ./mvnw -B verify
 ```
 

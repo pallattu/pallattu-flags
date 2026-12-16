@@ -540,6 +540,115 @@ async function loadKeysAndAudit(): Promise<void> {
     });
     auditBody.replaceChildren(...rows);
   }
+
+  await loadGovernance();
+}
+
+async function loadGovernance(): Promise<void> {
+  if (!currentEnv) return;
+  const envId = currentEnv.id;
+  const [crs, revisions, telemetry] = await Promise.all([
+    api.listChangeRequests(envId),
+    api.listRevisions(envId),
+    api.getTelemetry(envId),
+  ]);
+
+  const crBody = document.getElementById("cr-tbody");
+  if (crBody) {
+    const rows = crs.map((cr) => {
+      const tr = document.createElement("tr");
+      const diffText = `+${cr.diff.addedFlags.length} ~${cr.diff.modifiedFlags.length} -${cr.diff.removedFlags.length} flags`;
+      tr.append(
+        el("th", cr.title),
+        el("td", diffText),
+        el("td", cr.status),
+        el("td", cr.createdBy)
+      );
+      const td = el("td", undefined, "actions-cell");
+      if (cr.status === "open") {
+        const approveBtn = el("button", "Approve", "btn small primary");
+        approveBtn.type = "button";
+        approveBtn.addEventListener("click", () => {
+          void (async () => {
+            try {
+              const res = await api.reviewChangeRequest(envId, cr.id, "approve");
+              if (res.environment) {
+                currentEnv = res.environment;
+                renderEnvironment(currentEnv);
+              }
+              await loadKeysAndAudit();
+              setStatus(`Approved change request "${cr.title}".`);
+            } catch (err) {
+              setStatus(err instanceof Error ? err.message : String(err), true);
+            }
+          })();
+        });
+        const rejectBtn = el("button", "Reject", "btn small danger");
+        rejectBtn.type = "button";
+        rejectBtn.addEventListener("click", () => {
+          void (async () => {
+            try {
+              await api.reviewChangeRequest(envId, cr.id, "reject");
+              await loadKeysAndAudit();
+              setStatus(`Rejected change request "${cr.title}".`);
+            } catch (err) {
+              setStatus(err instanceof Error ? err.message : String(err), true);
+            }
+          })();
+        });
+        td.append(approveBtn, rejectBtn);
+      }
+      tr.append(td);
+      return tr;
+    });
+    crBody.replaceChildren(...rows);
+  }
+
+  const revBody = document.getElementById("revisions-tbody");
+  if (revBody) {
+    const rows = revisions.map((rev) => {
+      const tr = document.createElement("tr");
+      const isCurrent = currentEnv?.revision === rev.revision;
+      tr.append(
+        el("th", isCurrent ? `${rev.revision} (current)` : rev.revision),
+        el("td", rev.actor),
+        el("td", rev.createdAt)
+      );
+      const td = el("td", undefined, "actions-cell");
+      if (!isCurrent) {
+        const rbBtn = el("button", "Rollback", "btn small");
+        rbBtn.type = "button";
+        rbBtn.addEventListener("click", () => {
+          askConfirm(`Rollback environment to revision "${rev.revision}"?`, async () => {
+            currentEnv = await api.rollback(envId, rev.revision);
+            renderEnvironment(currentEnv);
+            await loadKeysAndAudit();
+            setStatus(`Rolled back to revision "${rev.revision}".`);
+          });
+        });
+        td.append(rbBtn);
+      }
+      tr.append(td);
+      return tr;
+    });
+    revBody.replaceChildren(...rows);
+  }
+
+  const telBody = document.getElementById("telemetry-tbody");
+  if (telBody) {
+    const rows = telemetry.map((item) => {
+      const tr = document.createElement("tr");
+      tr.append(
+        el("th", item.flagKey),
+        el("td", String(item.totalEvaluations)),
+        el("td", JSON.stringify(item.variants)),
+        el("td", item.lastEvaluatedAt ?? "Never"),
+        el("td", item.stale ? "STALE" : "ACTIVE")
+      );
+      return tr;
+    });
+    telBody.replaceChildren(...rows);
+  }
 }
 
 async function selectEnvironment(envId: string): Promise<void> {
@@ -789,6 +898,24 @@ function wireEvents(): void {
         (document.getElementById("key-name-input") as HTMLInputElement).value = "";
         await loadKeysAndAudit();
         setStatus(`Created ${type} key "${name}".`);
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : String(err), true);
+      }
+    })();
+  });
+
+  document.getElementById("create-cr-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!currentEnv) return;
+    void (async () => {
+      try {
+        const titleInput = document.getElementById("cr-title-input") as HTMLInputElement;
+        const jsonEditor = document.getElementById("doc-json-editor") as HTMLTextAreaElement;
+        const proposed = JSON.parse(jsonEditor.value);
+        const cr = await api.createChangeRequest(currentEnv!.id, titleInput.value.trim(), proposed);
+        titleInput.value = "";
+        await loadKeysAndAudit();
+        setStatus(`Submitted change request "${cr.title}".`);
       } catch (err) {
         setStatus(err instanceof Error ? err.message : String(err), true);
       }

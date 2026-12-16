@@ -16,7 +16,9 @@
     "typecheck": "npm run typecheck -w @pallattu/flags && npm run typecheck -w @pallattu/flags-web && npm run typecheck -w @pallattu/flags-openfeature-server && npm run typecheck -w @pallattu/flags-openfeature-web && npm run typecheck -w @pallattu/flags-react && npm run typecheck -w @pallattu/flags-angular && npm run typecheck -w @pallattu/flags-cli && npm run typecheck -w @pallattu/flags-server && npm run typecheck -w @pallattu/flags-ui",
     "build:demo": "vite build --base=./ --outDir dist-demo",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "verify:bench": "node scripts/verify-bench.mjs"
   },
   "devDependencies": {
     "@angular/common": "^22.3.3",
@@ -27,6 +29,7 @@
     "@openfeature/core": "^1.12.0",
     "@openfeature/server-sdk": "^1.23.0",
     "@openfeature/web-sdk": "^1.10.0",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

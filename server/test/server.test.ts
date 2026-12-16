@@ -1,4 +1,6 @@
+import { createHmac, createSign, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PallattuFlagsClient } from "@pallattu/flags";
@@ -294,7 +296,11 @@ describe("Pallattu Flags self-hosted server", () => {
       headers: { Authorization: "Bearer tok_viewer" },
     });
     expect(whoamiViewer.status).toBe(200);
-    expect(await whoamiViewer.json()).toEqual({ role: "viewer" });
+    expect(await whoamiViewer.json()).toEqual({
+      role: "viewer",
+      actor: "viewer",
+      authMode: "token",
+    });
 
     // Viewer cannot mutate flags (403)
     const viewerEdit = await fetch(
@@ -366,5 +372,234 @@ describe("Pallattu Flags self-hosted server", () => {
     const snapSha = readFileSync(join(snapDir, `${devEnv.id}.sha256`), "utf8");
     expect(JSON.parse(snapJson).flags["test-flag"].defaultVariant).toBe("on");
     expect(snapSha).toMatch(/^[a-f0-9]{64}\s+/);
+  });
+
+  it("supports OIDC RS256/HS256 JWTs, change requests, rollback, and stale telemetry", async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const pubJwk = { ...publicKey.export({ format: "jwk" }), kid: "k1", alg: "RS256", use: "sig" };
+
+    const jwksServer: Server = createServer((req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (req.url === "/.well-known/openid-configuration") {
+        const addr = jwksServer.address();
+        const port = typeof addr === "object" && addr ? addr.port : 0;
+        res.end(
+          JSON.stringify({
+            issuer: `http://127.0.0.1:${port}`,
+            jwks_uri: `http://127.0.0.1:${port}/jwks.json`,
+          })
+        );
+      } else {
+        res.end(JSON.stringify({ keys: [pubJwk] }));
+      }
+    });
+
+    await new Promise<void>((resolve) => jwksServer.listen(0, "127.0.0.1", resolve));
+    const jwksPort = (jwksServer.address() as { port: number }).port;
+    const issuer = `http://127.0.0.1:${jwksPort}`;
+
+    const makeRs256Jwt = (claims: Record<string, unknown>) => {
+      const h = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: "k1" })).toString(
+        "base64url"
+      );
+      const p = Buffer.from(JSON.stringify(claims)).toString("base64url");
+      const signer = createSign("SHA256");
+      signer.update(`${h}.${p}`);
+      const sig = signer.sign(privateKey).toString("base64url");
+      return `${h}.${p}.${sig}`;
+    };
+
+    const makeHs256Jwt = (claims: Record<string, unknown>, secret: string) => {
+      const h = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+      const p = Buffer.from(JSON.stringify(claims)).toString("base64url");
+      const sig = createHmac("sha256", secret).update(`${h}.${p}`).digest("base64url");
+      return `${h}.${p}.${sig}`;
+    };
+
+    try {
+      const storage = new SqliteStorage(":memory:");
+      await storage.init();
+      const bootstrap = await storage.ensureBootstrap();
+      const prodEnv = bootstrap.environments[1];
+      const app = createServerApp(storage, {
+        oidc: {
+          issuer,
+          audience: "pallattu-flags",
+          hmacSecret: "shared-hs256-secret",
+          roleClaim: "groups",
+          adminGroups: ["platform-admins"],
+          editorGroups: ["feature-editors"],
+        },
+        keepaliveIntervalMs: 0,
+      });
+      running.push(app);
+      const { url } = await app.listen(0, "127.0.0.1");
+
+      const now = Math.floor(Date.now() / 1000);
+      const editorToken = makeRs256Jwt({
+        iss: issuer,
+        aud: "pallattu-flags",
+        sub: "u-editor",
+        email: "dev@pallattu.dev",
+        groups: ["feature-editors"],
+        exp: now + 300,
+      });
+      const adminToken = makeHs256Jwt(
+        {
+          iss: issuer,
+          aud: "pallattu-flags",
+          sub: "u-admin",
+          email: "lead@pallattu.dev",
+          groups: ["platform-admins"],
+          exp: now + 300,
+        },
+        "shared-hs256-secret"
+      );
+
+      // Editor creates a flag directly, establishing revision #2
+      const putFlag = await fetch(
+        `${url}/api/v1/admin/environments/${prodEnv.id}/flags/active-flag`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${editorToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            type: "boolean",
+            state: "ENABLED",
+            variants: { on: true, off: false },
+            defaultVariant: "off",
+          }),
+        }
+      );
+      expect(putFlag.status).toBe(200);
+      const revAfterCreate = ((await putFlag.json()) as { environment: { revision: string } })
+        .environment.revision;
+
+      // Editor submits Change Request adding a second unused flag and flipping active-flag to "on"
+      const crCreate = await fetch(
+        `${url}/api/v1/admin/environments/${prodEnv.id}/change-requests`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${editorToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            title: "Enable active-flag and add stale-flag",
+            document: {
+              schemaVersion: "1.0",
+              revision: "proposed",
+              flags: {
+                "active-flag": {
+                  type: "boolean",
+                  state: "ENABLED",
+                  variants: { on: true, off: false },
+                  defaultVariant: "on",
+                },
+                "stale-flag": {
+                  type: "boolean",
+                  state: "DISABLED",
+                  variants: { on: true, off: false },
+                  defaultVariant: "off",
+                },
+              },
+            },
+          }),
+        }
+      );
+      expect(crCreate.status).toBe(201);
+      const crBody = (await crCreate.json()) as {
+        changeRequest: { id: string; diff: { addedFlags: string[]; modifiedFlags: string[] } };
+      };
+      expect(crBody.changeRequest.diff.addedFlags).toEqual(["stale-flag"]);
+      expect(crBody.changeRequest.diff.modifiedFlags).toEqual(["active-flag"]);
+
+      // Editor cannot approve their own change request (403)
+      const forbiddenApprove = await fetch(
+        `${url}/api/v1/admin/environments/${prodEnv.id}/change-requests/${crBody.changeRequest.id}/approve`,
+        { method: "POST", headers: { Authorization: `Bearer ${editorToken}` } }
+      );
+      expect(forbiddenApprove.status).toBe(403);
+
+      // Admin approves change request (200)
+      const approved = await fetch(
+        `${url}/api/v1/admin/environments/${prodEnv.id}/change-requests/${crBody.changeRequest.id}/approve`,
+        { method: "POST", headers: { Authorization: `Bearer ${adminToken}` } }
+      );
+      expect(approved.status).toBe(200);
+
+      // Verify telemetry via server key + OFREP + stale detection
+      const srvKeyRes = await fetch(
+        `${url}/api/v1/admin/environments/${prodEnv.id}/keys`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ name: "telemetry-srv", type: "server" }),
+        }
+      );
+      const srvKey = ((await srvKeyRes.json()) as { key: { secret: string } }).key.secret;
+
+      const telIngest = await fetch(`${url}/api/v1/sync/telemetry`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${srvKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          evaluations: [{ flagKey: "active-flag", variant: "on", count: 42 }],
+        }),
+      });
+      expect(telIngest.status).toBe(202);
+
+      const telRes = await fetch(
+        `${url}/api/v1/admin/environments/${prodEnv.id}/telemetry?staleDays=30`,
+        { headers: { Authorization: `Bearer ${editorToken}` } }
+      );
+      const telData = (await telRes.json()) as {
+        telemetry: Array<{ flagKey: string; totalEvaluations: number; stale: boolean }>;
+      };
+      const activeEntry = telData.telemetry.find((t) => t.flagKey === "active-flag");
+      const staleEntry = telData.telemetry.find((t) => t.flagKey === "stale-flag");
+      expect(activeEntry?.totalEvaluations).toBe(42);
+      expect(activeEntry?.stale).toBe(false);
+      expect(staleEntry?.totalEvaluations).toBe(0);
+      expect(staleEntry?.stale).toBe(true);
+
+      // Rollback to revAfterCreate removes stale-flag and restores active-flag defaultVariant="off"
+      const rollbackRes = await fetch(
+        `${url}/api/v1/admin/environments/${prodEnv.id}/rollback`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ revision: revAfterCreate }),
+        }
+      );
+      expect(rollbackRes.status).toBe(200);
+      const rolledDoc = ((await rollbackRes.json()) as {
+        environment: { document: { flags: Record<string, { defaultVariant: string }> } };
+      }).environment.document;
+      expect(rolledDoc.flags["stale-flag"]).toBeUndefined();
+      expect(rolledDoc.flags["active-flag"]?.defaultVariant).toBe("off");
+
+      // Audit log records OIDC actor email
+      const auditRes = await fetch(
+        `${url}/api/v1/admin/audit?environmentId=${prodEnv.id}`,
+        { headers: { Authorization: `Bearer ${editorToken}` } }
+      );
+      const auditEntries = ((await auditRes.json()) as {
+        entries: Array<{ actor: string; action: string }>;
+      }).entries;
+      expect(auditEntries.some((e) => e.actor === "lead@pallattu.dev" && e.action === "document.rollback")).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => jwksServer.close(() => resolve()));
+    }
   });
 });

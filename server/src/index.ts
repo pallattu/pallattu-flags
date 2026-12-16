@@ -13,15 +13,24 @@ export { MetricsRegistry } from "./metrics.js";
 export type { StorageAdapter } from "./storage/interface.js";
 export { SqliteStorage } from "./storage/sqlite.js";
 export { PostgresStorage } from "./storage/postgres.js";
+export { OidcVerifier } from "./auth/oidc.js";
+export type { VerifiedOidcIdentity } from "./auth/oidc.js";
 export type {
   AdminRole,
   ApiKeyRecord,
   ApiKeyType,
   AuditEntry,
+  ChangeRequestDiff,
+  ChangeRequestRecord,
+  ChangeRequestStatus,
   CreatedApiKey,
   Environment,
+  FlagTelemetrySummary,
+  OidcConfig,
   Project,
+  RevisionRecord,
   ServerConfig,
+  TelemetryBatchItem,
 } from "./types.js";
 
 function resolveDefaultUiDir(): string | undefined {
@@ -56,11 +65,29 @@ export async function startServerFromEnv(): Promise<void> {
     }
   }
 
+  const oidc =
+    process.env.OIDC_ISSUER || process.env.OIDC_JWKS_URI || process.env.OIDC_HS256_SECRET
+      ? {
+          issuer: process.env.OIDC_ISSUER,
+          audience: process.env.OIDC_AUDIENCE,
+          jwksUri: process.env.OIDC_JWKS_URI,
+          hmacSecret: process.env.OIDC_HS256_SECRET,
+          roleClaim: process.env.OIDC_ROLE_CLAIM,
+          adminGroups: process.env.OIDC_ADMIN_GROUPS
+            ? process.env.OIDC_ADMIN_GROUPS.split(",").map((s) => s.trim()).filter(Boolean)
+            : undefined,
+          editorGroups: process.env.OIDC_EDITOR_GROUPS
+            ? process.env.OIDC_EDITOR_GROUPS.split(",").map((s) => s.trim()).filter(Boolean)
+            : undefined,
+        }
+      : undefined;
+
   const app = createServerApp(storage, {
     port,
     host,
     adminToken: process.env.ADMIN_TOKEN,
     adminTokens,
+    oidc,
     snapshotOutDir: process.env.SNAPSHOT_OUT_DIR,
     uiDir: process.env.UI_DIR ?? resolveDefaultUiDir(),
     corsOrigin: process.env.CORS_ORIGIN ?? "*",

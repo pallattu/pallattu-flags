@@ -1,0 +1,171 @@
+import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "@playwright/test";
+import { SqliteStorage, createServerApp, type ServerApp } from "../../server/dist/index.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const rootDir = resolve(__dirname, "../..");
+
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+};
+
+function startStaticServer(root: string): Promise<{ server: Server; url: string }> {
+  return new Promise((resolvePromise, reject) => {
+    const server = createServer((req, res) => {
+      const reqPath = (req.url ?? "/").split("?")[0];
+      const rel = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");
+      let filePath = join(root, rel);
+      if (!existsSync(filePath)) {
+        filePath = join(root, "index.html");
+      }
+      const ext = extname(filePath);
+      res.writeHead(200, { "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream" });
+      res.end(readFileSync(filePath));
+    });
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      if (!addr || typeof addr === "string") {
+        reject(new Error("Unexpected server address"));
+        return;
+      }
+      resolvePromise({ server, url: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+}
+
+test.describe("Pallattu Flags Platform E2E", () => {
+  let tempDir: string;
+  let controlPlaneApp: ServerApp | undefined;
+  let controlPlaneUrl: string;
+  let storage: SqliteStorage | undefined;
+  let demoServer: Server | undefined;
+  let demoUrl: string;
+
+  test.beforeAll(async () => {
+    tempDir = mkdtempSync(join(tmpdir(), "pallattu-e2e-"));
+    storage = new SqliteStorage(join(tempDir, "e2e.sqlite"));
+    await storage.init();
+    await storage.ensureBootstrap();
+    controlPlaneApp = createServerApp(storage, {
+      uiDir: join(rootDir, "ui/public"),
+    });
+    const { url } = await controlPlaneApp.listen(0, "127.0.0.1");
+    controlPlaneUrl = url;
+
+    const demo = await startStaticServer(join(rootDir, "dist-demo"));
+    demoServer = demo.server;
+    demoUrl = demo.url;
+  });
+
+  test.afterAll(async () => {
+    if (controlPlaneApp) {
+      await controlPlaneApp.close();
+    } else {
+      await storage?.close();
+    }
+    if (demoServer) {
+      await new Promise<void>((res) => demoServer!.close(() => res()));
+    }
+    if (tempDir) {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("Admin Console: flag lifecycle, rollout builder, evaluator, API keys, governance", async ({ page }) => {
+    await page.goto(controlPlaneUrl);
+
+    await expect(page.locator("#role-badge")).toContainText("role: admin");
+    await expect(page.locator("#panel-flags")).toBeVisible();
+
+    // Create a new flag with the visual rule builder
+    await page.click("#new-flag-btn");
+    const dialog = page.locator("#flag-dialog");
+    await expect(dialog).toBeVisible();
+
+    await page.fill("#flag-key-input", "e2e-rollout");
+    await page.click("#add-rule-btn");
+    await page.click('#flag-form button[type="submit"][value="save"]');
+
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#flags-tbody")).toContainText("e2e-rollout");
+
+    // Live Context Evaluator tab
+    await page.click('.tab-btn[data-tab="evaluator"]');
+    await page.click("#run-eval-btn");
+    await expect(page.locator("#eval-tbody")).toContainText("e2e-rollout");
+
+    // API Keys tab
+    await page.click('.tab-btn[data-tab="keys"]');
+    await page.fill("#key-name-input", "e2e-key");
+    await page.click('#create-key-form button[type="submit"]');
+    await expect(page.locator("#new-key-secret-value")).toBeVisible();
+    await expect(page.locator("#new-key-secret-value")).toContainText("srv_");
+
+    // JSON Sync edit (without applying directly) -> Governance Change Request -> Approve
+    await page.click('.tab-btn[data-tab="json"]');
+    const rawDoc = await page.inputValue("#doc-json-editor");
+    const parsedDoc = JSON.parse(rawDoc) as {
+      flags: Record<string, { state: string }>;
+    };
+    parsedDoc.flags["e2e-rollout"].state = "DISABLED";
+    await page.fill("#doc-json-editor", JSON.stringify(parsedDoc, null, 2));
+
+    await page.click('.tab-btn[data-tab="governance"]');
+    await expect(page.locator("#revisions-tbody tr").first()).toBeVisible();
+
+    await page.fill("#cr-title-input", "E2E CR");
+    await page.click('#create-cr-form button[type="submit"]');
+
+    await expect(page.locator("#cr-tbody")).toContainText("E2E CR");
+    await expect(page.locator("#cr-tbody")).toContainText("open");
+
+    await page.locator("#cr-tbody button", { hasText: "Approve" }).first().click();
+    await expect(page.locator("#cr-tbody")).toContainText("approved");
+    await expect(page.locator("#telemetry-tbody")).toContainText("e2e-rollout");
+  });
+
+  test("Docs & Demo Site: live playground, MurmurHash3 simulator, codegen, theme toggle", async ({ page }) => {
+    await page.goto(demoUrl);
+
+    await expect(page.locator("#flag-controls-list").locator("> *").first()).toBeVisible();
+    await expect(page.locator("#playground-results-tbody tr").first()).toBeVisible();
+
+    const ofrepPayload = await page.locator("#playground-wire-json").textContent();
+    await page.click("#view-sync-btn");
+    await expect(page.locator("#playground-wire-json")).toContainText('"schemaVersion"');
+    await page.click("#view-ofrep-btn");
+    const restoredPayload = await page.locator("#playground-wire-json").textContent();
+    expect(restoredPayload).toBe(ofrepPayload);
+
+    // MurmurHash3 simulator
+    await page.click("#tab-bucketing");
+    await page.fill("#hash-salt-input", "new-checkout");
+    await page.fill("#hash-key-input", "user-1");
+    await page.click("#run-montecarlo-btn");
+    await expect(page.locator("#hash-output")).not.toBeEmpty();
+    await expect(page.locator("#montecarlo-output")).not.toBeEmpty();
+
+    // Live Codegen tab
+    await page.click("#tab-codegen");
+    await expect(page.locator("#codegen-output")).toContainText("export");
+    await page.click("#codegen-java-btn");
+    await expect(page.locator("#codegen-output")).toContainText("public final class");
+
+    // Theme toggle updates meta[name="color-scheme"]
+    const metaScheme = page.locator('meta[name="color-scheme"]');
+    const beforeScheme = await metaScheme.getAttribute("content");
+    await page.click("#theme-toggle");
+    const afterScheme = await metaScheme.getAttribute("content");
+    expect(afterScheme).not.toBe(beforeScheme);
+  });
+});

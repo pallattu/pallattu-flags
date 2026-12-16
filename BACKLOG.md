@@ -42,3 +42,11 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
   - Added runnable starter examples for Spring Boot (`examples/spring-boot-app`), Node.js (`examples/node-api`), React (`examples/react-app`), and Angular (`examples/angular-app`).
 - [x] **F15: Interactive Documentation + Live Playground Site & GitHub Pages (`index.html`, `site/`, `docs/recipes.md`)**
   - Built Vite-bundled docs and live playground running `@pallattu/flags` and `@pallattu/flags-codegen` directly in the browser (Flag/Rollout Controls, OFREP vs. Server Sync Wire Inspector, MurmurHash3 10K Split Simulator, Live TypeScript/Java Codegen, and SDK Guides), plus `docs/recipes.md` and `.github/workflows/pages.yml`.
+- [x] **F16: Enterprise Control-Plane Governance, OIDC/JWT SSO, Revisions & Telemetry (`server/`, `ui/`)**
+  - Implemented pure Node 22 crypto `OidcVerifier` (`HS256`, `RS256`, `ES256`, discovery + JWKS cache, claim-to-role mapping) integrated with `ADMIN_TOKENS` and `/api/v1/admin/whoami`.
+  - Added immutable `environment_revisions` snapshots with atomic rollback, Change Request proposals (`open`/`approved`/`rejected`) with structured diffs, evaluation telemetry ingestion (`POST /api/v1/sync/telemetry`) and stale-flag reporting across both `SqliteStorage` and `PostgresStorage`, plus the Admin Console Governance panel.
+- [x] **F17: Benchmarks, Release Evidence & End-to-End Playwright Verification (`scripts/verify-bench.mjs`, `tests/e2e/`)**
+  - Added `scripts/verify-bench.mjs` generating `docs/release-evidence.md` with compiled gzip sizes and 100,000-iteration `FlagEvaluator` throughput/latency metrics.
+  - Added Playwright E2E coverage (`tests/e2e/platform.spec.ts`) exercising the Admin Web Console (visual rollout builder, evaluator, API keys, governance CR + telemetry) and the `dist-demo/` Playground, MurmurHash3 simulator, TypeScript/Java codegen, and theme toggle.
+- [x] **F18: Release Readiness, Publishing Pipeline & `v0.1.0` Tag (`CHANGELOG.md`, `java/pom.xml`, `.github/workflows/release.yml`)**
+  - Added `CHANGELOG.md`, Maven Central `-Pcentral` signing/publishing profile in `java/pom.xml`, CI benchmark + Playwright gates, automated multi-arch GHCR + GitHub Packages Maven + conditional npm provenance + GitHub Release creation on tag push, live SSE smoke verification, and published `v0.1.0`.

@@ -6,8 +6,9 @@ on:
       - "v*"
 
 permissions:
-  contents: read
+  contents: write
   packages: write
+  id-token: write
 
 jobs:
   verify:
@@ -24,7 +25,20 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: maven
-      - run: npm ci && npm run build && npm run typecheck && npm test && npm run build:demo
+      - name: Verify tag matches package and POM versions
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          ROOT_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$TAG_VERSION" != "$ROOT_VERSION" ]; then
+            echo "Tag version $TAG_VERSION does not match package.json version $ROOT_VERSION"
+            exit 1
+          fi
+          if ! grep -q "<version>${TAG_VERSION}</version>" java/pom.xml; then
+            echo "Tag version $TAG_VERSION not found in java/pom.xml"
+            exit 1
+          fi
+      - run: npm ci && npm run build && npm run typecheck && npm test && npm run build:demo && npm run verify:bench
+      - run: npx playwright install --with-deps chromium && npm run test:e2e
       - run: cd java && ./mvnw -B verify
 
   container:
@@ -52,8 +66,8 @@ jobs:
             ghcr.io/pallattu/pallattu-flags:${{ steps.meta.outputs.version }}
             ghcr.io/pallattu/pallattu-flags:latest
 
-  npm-dry-run:
-    name: Pack npm Packages
+  npm-publish:
+    name: Pack & Publish npm Packages
     needs: verify
     runs-on: ubuntu-latest
     steps:
@@ -61,15 +75,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          registry-url: "https://registry.npmjs.org"
           cache: npm
       - run: npm ci && npm run build
-      - run: |
+      - name: Verify npm tarballs
+        run: |
           for dir in packages/core packages/web packages/openfeature-server packages/openfeature-web packages/react packages/angular packages/cli; do
             (cd "$dir" && npm pack --dry-run)
           done
+      - name: Publish packages to npm (when NPM_TOKEN is configured)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "NPM_TOKEN secret is not set; skipping live npm publish."
+            exit 0
+          fi
+          for dir in packages/core packages/web packages/openfeature-server packages/openfeature-web packages/react packages/angular packages/cli; do
+            (cd "$dir" && npm publish --provenance --access public)
+          done
 
-  maven-package:
-    name: Build Java Release Artifacts
+  maven-publish:
+    name: Publish Java Packages (GitHub Packages)
     needs: verify
     runs-on: ubuntu-latest
     steps:
@@ -79,4 +106,55 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: maven
-      - run: cd java && ./mvnw -B -Prelease verify
+          server-id: github
+      - name: Deploy Java modules to GitHub Packages
+        env:
+          MAVEN_USERNAME: ${{ github.actor }}
+          MAVEN_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: cd java && ./mvnw -B -Prelease -DskipTests deploy
+      - name: Collect Java JARs for GitHub Release
+        run: |
+          mkdir -p dist-jars
+          cp java/pallattu-flags-core/target/pallattu-flags-core-*.jar dist-jars/
+          cp java/pallattu-flags-openfeature/target/pallattu-flags-openfeature-*.jar dist-jars/
+          cp java/pallattu-flags-spring-boot-starter/target/pallattu-flags-spring-boot-starter-*.jar dist-jars/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: java-jars
+          path: dist-jars/*.jar
+
+  github-release:
+    name: Create GitHub Release
+    needs: [verify, container, npm-publish, maven-publish]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: java-jars
+          path: release-assets
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          node -e '
+            const fs = require("node:fs");
+            const ver = process.argv[1];
+            const log = fs.readFileSync("CHANGELOG.md", "utf8");
+            const marker = "## [" + ver + "]";
+            const start = log.indexOf(marker);
+            let notes = log;
+            if (start !== -1) {
+              const rest = log.slice(start);
+              const next = rest.indexOf("\n## [", 4);
+              notes = (next === -1 ? rest : rest.slice(0, next)).trim();
+            }
+            fs.writeFileSync("release-notes.md", notes + "\n", "utf8");
+          ' "$TAG_VERSION"
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Pallattu Flags $GITHUB_REF_NAME" \
+            --notes-file release-notes.md \
+            release-assets/*.jar

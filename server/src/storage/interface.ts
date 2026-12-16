@@ -3,9 +3,14 @@ import type {
   ApiKeyRecord,
   ApiKeyType,
   AuditEntry,
+  ChangeRequestRecord,
+  ChangeRequestStatus,
   CreatedApiKey,
   Environment,
+  FlagTelemetrySummary,
   Project,
+  RevisionRecord,
+  TelemetryBatchItem,
 } from "../types.js";
 
 export type ChangeNotificationHandler = (environmentId: string, revision: string) => void;
@@ -36,6 +41,26 @@ export interface StorageAdapter {
     action?: string,
     target?: string
   ): Promise<Environment>;
+
+  listRevisions(environmentId: string, limit?: number): Promise<RevisionRecord[]>;
+  getRevision(environmentId: string, revision: string): Promise<RevisionRecord | null>;
+
+  listChangeRequests(environmentId: string): Promise<ChangeRequestRecord[]>;
+  createChangeRequest(input: {
+    environmentId: string;
+    title: string;
+    proposedDocument: FlagsDocument;
+    createdBy: string;
+  }): Promise<ChangeRequestRecord>;
+  reviewChangeRequest(input: {
+    environmentId: string;
+    changeRequestId: string;
+    decision: Extract<ChangeRequestStatus, "approved" | "rejected">;
+    reviewedBy: string;
+  }): Promise<{ changeRequest: ChangeRequestRecord; environment?: Environment }>;
+
+  recordEvaluations(environmentId: string, items: TelemetryBatchItem[]): Promise<void>;
+  getTelemetry(environmentId: string, staleDays?: number): Promise<FlagTelemetrySummary[]>;
 
   listApiKeys(environmentId: string): Promise<ApiKeyRecord[]>;
   createApiKey(input: {
