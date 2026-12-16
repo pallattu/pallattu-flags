@@ -6,36 +6,31 @@ Designed for teams that want to run feature flag infrastructure inside their own
 
 ## Core Design Goals
 
-- **Self-hosted and cloud-agnostic**: Run the control plane and evaluation server anywhere as a standard container with SQLite for local or small setups and PostgreSQL for multi-replica deployments.
+- **Self-hosted and cloud-agnostic**: Run the control plane and evaluation server anywhere as a single container with SQLite for local or small setups and PostgreSQL (`LISTEN/NOTIFY`) for multi-replica deployments.
 - **OpenFeature and OFREP compliant**: Implements the OpenFeature specification and the OpenFeature Remote Evaluation Protocol (`/ofrep/v1`) alongside thin provider adapters.
 - **Zero-runtime-dependency cores**: Core libraries for Java (`pallattu-flags-core`) and TypeScript/JavaScript (`@pallattu/flags`, `@pallattu/flags-web`) use only language standard libraries and platform APIs.
 - **Safe client/server separation**: Backend SDKs (Spring Boot, Node.js) sync rulesets and evaluate locally in memory. Frontend SDKs (React, Angular) receive pre-evaluated flag values so internal targeting rules never leak to the browser.
-- **Deterministic cross-language evaluation**: All SDKs share a versioned flag schema, hashing specification, and golden conformance test suite.
+- **Deterministic cross-language evaluation**: All SDKs share a versioned flag schema, MurmurHash3 x86 32-bit bucketing specification, and golden conformance test suite (`spec/v1/conformance/cases.json`).
 
-## Quick Start (`@pallattu/flags`)
+## Quickstarts
+
+### 1. Run the Self-Hosted Control Plane & Admin UI (Docker)
+
+```sh
+docker compose -f deploy/docker-compose.yml up --build
+```
+
+Open `http://localhost:8080` for the Admin Web Console, or use `--profile postgres` to run with PostgreSQL 16.
+
+### 2. Node.js / Edge (`@pallattu/flags` or `@pallattu/flags-openfeature-server`)
 
 ```ts
 import { PallattuFlagsClient } from "@pallattu/flags";
 
 const client = new PallattuFlagsClient({
-  initialDocument: {
-    schemaVersion: "1.0",
-    revision: "rev-1",
-    flags: {
-      "new-checkout": {
-        type: "boolean",
-        state: "ENABLED",
-        variants: { on: true, off: false },
-        defaultVariant: "off",
-        rules: [
-          {
-            conditions: [{ attribute: "plan", operator: "eq", value: "pro" }],
-            variant: "on"
-          }
-        ]
-      }
-    }
-  }
+  serverUrl: "https://flags.internal",
+  apiKey: process.env.PALLATTU_SERVER_KEY,
+  syncMode: "sse"
 });
 
 await client.ready();
@@ -45,29 +40,49 @@ const enabled = client.getBooleanValue("new-checkout", false, {
 });
 ```
 
-## Milestone Status
+### 3. Spring Boot (`dev.pallattu:pallattu-flags-spring-boot-starter`)
 
-- **F1 (Completed):** Flag Schema v1 (`spec/v1/flags-document.schema.json`), MurmurHash3 bucketing spec (`spec/v1/bucketing.md`), data-plane protocol (`spec/v1/protocol.md`), and golden conformance suite (`spec/v1/conformance/cases.json`).
-- **F2 (Completed):** Zero-dependency TypeScript core engine and sync client (`@pallattu/flags` in `packages/core`).
-- See [BACKLOG.md](BACKLOG.md) for the full roadmap (`F1` through `F10`).
+```yaml
+pallattu:
+  flags:
+    server-url: https://flags.internal
+    api-key: ${PALLATTU_SERVER_KEY}
+    sync-mode: SSE
+```
 
-## Planned Monorepo Layout
+Inject OpenFeature's `Client` or guard beans/methods with `@FeatureGate("new-checkout")`.
 
-- `spec/` - Versioned flag and targeting JSON schema, deterministic bucketing specification, and cross-language conformance test suite.
-- `server/` - Self-hosted control plane, ruleset sync API (HTTP + SSE), and OFREP (`/ofrep/v1`) evaluation API.
-- `ui/` - Admin web interface for projects, environments, flags, targeting rules, and audit logs.
-- `packages/` - TypeScript and JavaScript libraries:
-  - `@pallattu/flags` (zero-dependency core for Node.js, Bun, Deno, and edge runtimes)
-  - `@pallattu/flags-web` (zero-dependency browser core)
-  - `@pallattu/flags-openfeature-server` (OpenFeature server provider)
-  - `@pallattu/flags-openfeature-web` (OpenFeature web provider)
-  - `@pallattu/flags-react` (React hooks and provider helpers)
-  - `@pallattu/flags-angular` (Angular signals, directives, and route guards)
-- `java/` - Java 17+ and Spring Boot modules under `dev.pallattu`:
-  - `pallattu-flags-core` (zero-dependency Java evaluation and sync core)
-  - `pallattu-flags-openfeature` (OpenFeature Java provider)
-  - `pallattu-flags-spring-boot-starter` (Spring Boot auto-configuration, Actuator health, Micrometer metrics, and context resolution)
-- `deploy/` - Dockerfiles, Docker Compose, Helm charts, and starter deployment templates for AWS, GCP, and Kubernetes.
+### 4. React & Angular (`@pallattu/flags-react`, `@pallattu/flags-angular`, `@pallattu/flags-web`)
+
+- **React:** Wrap your app in `<FlagsProvider options={{ serverUrl, apiKey, context }}>` and read reactive values with `useBooleanFlag`, `useStringFlag`, `useNumberFlag`, or `useObjectFlag`.
+- **Angular:** Register `provideFeatureFlags({ serverUrl, apiKey, context })` in `app.config.ts`, read reactive signals via `injectBooleanFlag`, guard routes with `createFeatureFlagGuard`, and toggle templates with `*featureFlag`.
+
+### 5. Type-Safe Codegen & GitOps CLI (`@pallattu/flags-cli`)
+
+```sh
+npx pallattu-flags validate flags.json
+npx pallattu-flags generate --lang ts --input flags.json --out src/flags.generated.ts
+npx pallattu-flags generate --lang java --input flags.json --out TypedFlags.java
+npx pallattu-flags diff dev.json prod.json
+```
+
+## Repository Layout
+
+- `spec/` - Flag Schema v1 (`spec/v1/flags-document.schema.json`), MurmurHash3 bucketing spec, API protocol docs, and golden conformance suite.
+- `server/` - Self-hosted control plane, ruleset sync API (`/api/v1/sync/*`), OFREP (`/ofrep/v1/*`), SQLite + PostgreSQL storage, and Prometheus `/metrics`.
+- `ui/` - Zero-dependency accessible Admin Web Console.
+- `packages/` - TypeScript/JavaScript packages (`@pallattu/flags`, `@pallattu/flags-web`, `@pallattu/flags-openfeature-server`, `@pallattu/flags-openfeature-web`, `@pallattu/flags-react`, `@pallattu/flags-angular`, `@pallattu/flags-cli`).
+- `java/` - Java 17+ Maven modules under `dev.pallattu` (`pallattu-flags-core`, `pallattu-flags-openfeature`, `pallattu-flags-spring-boot-starter`).
+- `deploy/` - Multi-stage `Dockerfile`, `docker-compose.yml`, Helm chart (`deploy/helm/pallattu-flags`), AWS ECS Fargate (`deploy/aws`), and GCP Cloud Run (`deploy/gcp`).
+
+See [BACKLOG.md](BACKLOG.md) for the full milestone summary (`F1` through `F10`).
+
+## Verification
+
+```sh
+npm run typecheck && npm run build && npm test
+cd java && ./mvnw -B verify
+```
 
 ## License
 

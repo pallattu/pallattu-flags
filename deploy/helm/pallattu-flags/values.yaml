@@ -1,0 +1,46 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/pallattu/pallattu-flags
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: false
+  className: ""
+  hosts:
+    - host: flags.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+
+config:
+  storageType: sqlite
+  sqlitePath: /data/pallattu-flags.sqlite
+  corsOrigin: "*"
+
+secrets:
+  adminToken: ""
+  databaseUrl: ""
+
+persistence:
+  enabled: true
+  size: 1Gi
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 75
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

@@ -1,0 +1,41 @@
+{
+  "name": "@pallattu/flags-cli",
+  "version": "0.1.0",
+  "description": "Type-safe flag codegen (TypeScript & Java) and GitOps import/export CLI for Pallattu Flags.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "pallattu-flags": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pallattu/pallattu-flags.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/pallattu/pallattu-flags",
+  "bugs": "https://github.com/pallattu/pallattu-flags/issues",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "author": "Jacob George",
+  "license": "MIT",
+  "dependencies": {
+    "@pallattu/flags": "^0.1.0"
+  }
+}

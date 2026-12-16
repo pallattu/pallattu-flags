@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pallattu-flags-config
+data:
+  PORT: "8080"
+  STORAGE_TYPE: {{ .Values.config.storageType | quote }}
+  SQLITE_PATH: {{ .Values.config.sqlitePath | quote }}
+  CORS_ORIGIN: {{ .Values.config.corsOrigin | quote }}

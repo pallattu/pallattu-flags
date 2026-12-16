@@ -26,7 +26,9 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
   - Verified end-to-end integration with real `PallattuFlagsClient` and `PallattuWebClient` in `server/test/server.test.ts` (3/3 suites passing).
 - [x] **F8: Self-Hosted Admin Web Console (`ui/`)**
   - Built `@pallattu/flags-ui` (`ui/`) with zero runtime dependencies, `color-scheme: light dark` + `light-dark()` tokens, native `<dialog>` modals, responsive container-query tables, XSS-safe DOM updates, and tabs for Flags, Segments, Live Evaluator, API Keys, Audit Log, and JSON Sync; verified in `ui/test/ui.test.ts`.
-- [ ] **F9: Type-Safe Flag Codegen CLI & GitOps Import/Export (`packages/cli`)**
-  - Build a CLI that generates typed TypeScript definitions and Java records/enums from `FlagsDocument` v1 schemas, plus GitOps diff/import/export commands.
-- [ ] **F10: Cloud-Agnostic Deployment Kit, CI/CD & Release Workflows (`deploy/`, `.github/workflows/`)**
-  - Provide multi-arch Docker image, `docker-compose.yml`, Helm chart, AWS (ECS/App Runner) and GCP (Cloud Run) starter IaC, GitHub Actions CI for TypeScript and Java conformance, and npm/Maven/GHCR release pipelines.
+- [x] **F9: Type-Safe Flag Codegen CLI & GitOps Import/Export (`packages/cli`)**
+  - Built `@pallattu/flags-cli` (`validate`, `generate --lang ts|java`, `diff`, `export`, and `import` commands) generating typed TypeScript clients and Java 17 flag helpers from `FlagsDocument` v1 payloads.
+  - Verified generated TypeScript output with the TypeScript compiler API and live server `import`/`export` roundtrips in `packages/cli/test/cli.test.ts`.
+- [x] **F10: Cloud-Agnostic Deployment Kit, CI/CD & Release Workflows (`deploy/`, `.github/workflows/`)**
+  - Added multi-stage `deploy/Dockerfile`, `deploy/docker-compose.yml` (SQLite default + optional PostgreSQL 16 profile), Helm chart (`deploy/helm/pallattu-flags/`), and Terraform starters for AWS ECS Fargate (`deploy/aws/`) and Google Cloud Run (`deploy/gcp/`).
+  - Added GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) and tag release pipeline ([.github/workflows/release.yml](.github/workflows/release.yml)).

@@ -1,0 +1,37 @@
+services:
+  pallattu-flags:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      STORAGE_TYPE: ${STORAGE_TYPE:-sqlite}
+      SQLITE_PATH: /data/pallattu-flags.sqlite
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-change-me-in-production}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+    volumes:
+      - pallattu_flags_data:/data
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_DB: pallattu_flags
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pallattu_flags_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pallattu_flags"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pallattu_flags_data:
+  pallattu_flags_pg:

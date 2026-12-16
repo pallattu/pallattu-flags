@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pallattu-flags
+description: Self-hosted, cloud-agnostic OpenFeature and OFREP feature flag platform.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
