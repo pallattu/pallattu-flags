@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+coverage/
+*.tsbuildinfo
+target/
+*.class
+*.jar
+
+# Local databases & env
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.local
+
+# OS & IDEs
+.DS_Store
+.idea/
+*.iml
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
