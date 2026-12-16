@@ -9,11 +9,12 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
 - [x] **F2: Zero-Dependency TypeScript Core Engine & Sync Client (`@pallattu/flags`)**
   - Implemented pure-TS MurmurHash3 x86 32-bit hashing (`hash.ts`), SemVer 2.0.0 comparator (`semver.ts`), strict `FlagsDocument` v1 validator with explicit field paths (`validator.ts`), `FlagEvaluator` (`evaluator.ts`), and `PallattuFlagsClient` (`client.ts`) supporting static, HTTP polling (`ETag`/`304`), and SSE streaming with exponential backoff.
   - Verified `"dependencies": {}` in [packages/core/package.json](packages/core/package.json), zero `node:*` imports in `packages/core/src/`, clean `tsc` ESM + `.d.ts` output, and 43/43 passing Vitest tests (`hash.test.ts`, `validator.test.ts`, `client.test.ts`, and 34 assertions in `conformance.test.ts`).
-- [ ] **F3: Zero-Dependency Browser Client (`@pallattu/flags-web`)**
-  - Implement a sub-5 KB gzipped browser client targeting OFREP (`/ofrep/v1`) and client evaluation endpoints, with `localStorage` caching to eliminate initial render flicker and SSE/polling refresh support.
-- [ ] **F4: OpenFeature TypeScript Providers & Framework SDKs**
-  - Build `@pallattu/flags-openfeature-server` and `@pallattu/flags-openfeature-web` wrapping the zero-dependency cores.
-  - Build `@pallattu/flags-react` (hooks and provider) and `@pallattu/flags-angular` (Signals API, structural directive, route guard, and standalone `APP_INITIALIZER` provider).
+- [x] **F3: Zero-Dependency Browser Client (`@pallattu/flags-web`)**
+  - Implemented `PallattuWebClient` (`packages/web`) targeting OFREP (`/ofrep/v1/evaluate/flags` and `/ofrep/v1/stream`) with synchronous `localStorage` cache hydration, `ETag`/`304` conditional polling, `setContext` live re-evaluation, and SSE invalidation with exponential backoff.
+  - Verified `"dependencies": {}`, zero `node:*` imports in `src/`, under 5 KB gzipped compiled output, and 4/4 tests in `packages/web/test/web-client.test.ts`.
+- [x] **F4: OpenFeature TypeScript Providers & Framework SDKs**
+  - Built `@pallattu/flags-openfeature-server` (`PallattuServerProvider`) and `@pallattu/flags-openfeature-web` (`PallattuWebProvider`) wrapping the zero-dependency cores and forwarding configuration-change and error events.
+  - Built `@pallattu/flags-react` (`FlagsProvider` and `useSyncExternalStore`-based hooks) and `@pallattu/flags-angular` (`provideFeatureFlags`, reactive `Signal` injectors, `createFeatureFlagGuard`, and standalone `FeatureFlagDirective`); verified with `npm run typecheck && npm run build && npm test` (9 suites, 51/51 tests passed).
 - [ ] **F5: Zero-Dependency Java 17+ Core Engine & Conformance Parity (`java/pallattu-flags-core`)**
   - Build pure-JDK 17+ `pallattu-flags-core` with zero third-party runtime dependencies, passing 100% of `spec/v1/conformance/cases.json`, plus `java.net.http.HttpClient` HTTP/SSE sync and atomic in-memory snapshots.
 - [ ] **F6: OpenFeature Java Provider & Spring Boot Starter**

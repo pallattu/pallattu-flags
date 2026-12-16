@@ -1,0 +1,42 @@
+{
+  "name": "@pallattu/flags-openfeature-server",
+  "version": "0.1.0",
+  "description": "OpenFeature server provider wrapping the zero-dependency @pallattu/flags core.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pallattu/pallattu-flags.git",
+    "directory": "packages/openfeature-server"
+  },
+  "homepage": "https://github.com/pallattu/pallattu-flags",
+  "bugs": "https://github.com/pallattu/pallattu-flags/issues",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "author": "Jacob George",
+  "license": "MIT",
+  "dependencies": {
+    "@pallattu/flags": "^0.1.0"
+  },
+  "peerDependencies": {
+    "@openfeature/server-sdk": ">=1.13.0"
+  }
+}
