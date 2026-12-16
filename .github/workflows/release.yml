@@ -107,10 +107,12 @@ jobs:
           java-version: "17"
           cache: maven
           server-id: github
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
       - name: Deploy Java modules to GitHub Packages
         env:
-          MAVEN_USERNAME: ${{ github.actor }}
-          MAVEN_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: cd java && ./mvnw -B -Prelease -DskipTests deploy
       - name: Collect Java JARs for GitHub Release
         run: |
@@ -154,7 +156,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            --title "Pallattu Flags $GITHUB_REF_NAME" \
-            --notes-file release-notes.md \
-            release-assets/*.jar
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" \
+              --title "Pallattu Flags $GITHUB_REF_NAME" \
+              --notes-file release-notes.md \
+              release-assets/*.jar
+          fi
