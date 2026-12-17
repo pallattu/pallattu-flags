@@ -157,6 +157,7 @@ export interface ScheduledChangeRecord {
 
 export interface WorkerEnv {
   DB: D1Database;
+  FLAGS_KV?: KVNamespace;
   ASSETS?: Fetcher;
   CORS_ORIGINS?: string;
   ADMIN_TOKEN?: string;

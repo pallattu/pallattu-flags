@@ -1,6 +1,7 @@
 import { bindings, defineConfig, triggers } from "cf/config";
 
 const d1Id = process.env.CLOUDFLARE_D1_ID?.trim();
+const kvId = process.env.CLOUDFLARE_KV_ID?.trim();
 const workerDomain = process.env.CLOUDFLARE_WORKER_DOMAIN?.trim();
 
 export default defineConfig({
@@ -31,6 +32,7 @@ export default defineConfig({
         name: "pallattu-flags-db",
         ...(d1Id ? { id: d1Id } : {}),
       }),
+      ...(kvId ? { FLAGS_KV: bindings.kv({ id: kvId }) } : {}),
       ASSETS: bindings.assets(),
       CORS_ORIGINS: bindings.text(process.env.CORS_ORIGINS ?? "*"),
       CF_ACCESS_TEAM_DOMAIN: bindings.text(process.env.CF_ACCESS_TEAM_DOMAIN ?? ""),

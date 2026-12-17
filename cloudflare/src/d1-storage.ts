@@ -46,6 +46,14 @@ function nextRevision(): string {
   return `rev-${Date.now().toString(36)}-${randomHex(3)}`;
 }
 
+function envDocKvKey(environmentId: string): string {
+  return `env-doc:${environmentId}`;
+}
+
+function apiKeyKvKey(keyHash: string): string {
+  return `api-key:${keyHash}`;
+}
+
 const INIT_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -152,9 +160,29 @@ const INIT_STATEMENTS = [
 
 export class D1Storage {
   private readonly db: D1Database;
+  private readonly kv?: KVNamespace;
 
-  constructor(db: D1Database) {
+  constructor(db: D1Database, kv?: KVNamespace) {
     this.db = db;
+    this.kv = kv;
+  }
+
+  private async writeEnvironmentToKv(environment: Environment): Promise<void> {
+    if (!this.kv) return;
+    try {
+      await this.kv.put(envDocKvKey(environment.id), JSON.stringify(environment));
+    } catch {
+      // KV cache writes are best-effort; D1 remains the source of truth.
+    }
+  }
+
+  private async deleteApiKeyFromKv(keyHash: string): Promise<void> {
+    if (!this.kv || !keyHash) return;
+    try {
+      await this.kv.delete(apiKeyKvKey(keyHash));
+    } catch {
+      // Ignore transient KV errors.
+    }
   }
 
   async init(): Promise<void> {
@@ -286,6 +314,29 @@ export class D1Storage {
     };
   }
 
+  async getEnvironmentCached(
+    environmentId: string
+  ): Promise<{ environment: Environment | null; cacheStatus: "HIT" | "MISS" | "BYPASS" }> {
+    if (!this.kv) {
+      return { environment: await this.getEnvironment(environmentId), cacheStatus: "BYPASS" };
+    }
+
+    try {
+      const cached = await this.kv.get<Environment>(envDocKvKey(environmentId), "json");
+      if (cached && cached.id === environmentId && cached.document) {
+        return { environment: cached, cacheStatus: "HIT" };
+      }
+    } catch {
+      // Fall back cleanly to D1 if KV read fails.
+    }
+
+    const environment = await this.getEnvironment(environmentId);
+    if (environment) {
+      await this.writeEnvironmentToKv(environment);
+    }
+    return { environment, cacheStatus: "MISS" };
+  }
+
   async createEnvironment(input: {
     id?: string;
     projectId: string;
@@ -313,7 +364,7 @@ export class D1Storage {
         .bind(id, revision, docJson, "system", updatedAt),
     ]);
 
-    return {
+    const environment: Environment = {
       id,
       projectId: input.projectId,
       key: input.key,
@@ -323,6 +374,8 @@ export class D1Storage {
       document,
       updatedAt,
     };
+    await this.writeEnvironmentToKv(environment);
+    return environment;
   }
 
   async updateEnvironmentSettings(
@@ -396,6 +449,7 @@ export class D1Storage {
     if (!env) {
       throw new Error(`Environment "${environmentId}" not found after save.`);
     }
+    await this.writeEnvironmentToKv(env);
     return env;
   }
 
@@ -749,6 +803,11 @@ export class D1Storage {
     keyId: string,
     actor = "admin"
   ): Promise<boolean> {
+    const existing = await this.db
+      .prepare("SELECT key_hash FROM api_keys WHERE id = ? AND environment_id = ?")
+      .bind(keyId, environmentId)
+      .first<{ key_hash: string }>();
+
     const revokedAt = new Date().toISOString();
     const res = await this.db
       .prepare(
@@ -758,6 +817,9 @@ export class D1Storage {
       .run();
 
     if ((res.meta?.changes ?? 0) > 0) {
+      if (existing?.key_hash) {
+        await this.deleteApiKeyFromKv(existing.key_hash);
+      }
       await this.recordAudit({
         environmentId,
         actor,
@@ -774,6 +836,17 @@ export class D1Storage {
       return null;
     }
     const keyHash = await sha256Hex(rawSecret);
+    if (this.kv) {
+      try {
+        const cached = await this.kv.get<ApiKeyRecord>(apiKeyKvKey(keyHash), "json");
+        if (cached && cached.id && !cached.revokedAt) {
+          return cached;
+        }
+      } catch {
+        // Fall through to D1.
+      }
+    }
+
     const row = await this.db
       .prepare(
         "SELECT id, environment_id, name, type, prefix, created_at, revoked_at FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL"
@@ -792,7 +865,7 @@ export class D1Storage {
     if (!row) {
       return null;
     }
-    return {
+    const record: ApiKeyRecord = {
       id: row.id,
       environmentId: row.environment_id,
       name: row.name,
@@ -801,6 +874,14 @@ export class D1Storage {
       createdAt: row.created_at,
       revokedAt: row.revoked_at,
     };
+    if (this.kv) {
+      try {
+        await this.kv.put(apiKeyKvKey(keyHash), JSON.stringify(record), { expirationTtl: 300 });
+      } catch {
+        // Best-effort KV cache write.
+      }
+    }
+    return record;
   }
 
   async recordAudit(entry: {

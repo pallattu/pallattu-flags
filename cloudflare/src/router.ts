@@ -207,7 +207,7 @@ export async function handleWorkerScheduled(
   ctx: ExecutionContext,
   options: RouterOptions = {}
 ): Promise<void> {
-  const storage = new D1Storage(env.DB);
+  const storage = new D1Storage(env.DB, env.FLAGS_KV);
   const webhooks = new WorkerWebhookDispatcher(
     storage,
     options.webhookRetryDelayMs ?? 250,
@@ -258,7 +258,7 @@ export async function handleWorkerFetch(
     return wrap(new Response(null, { status: 204 }));
   }
 
-  const storage = new D1Storage(env.DB);
+  const storage = new D1Storage(env.DB, env.FLAGS_KV);
   const webhooks = new WorkerWebhookDispatcher(
     storage,
     options.webhookRetryDelayMs ?? 250,
@@ -380,7 +380,7 @@ export async function handleWorkerFetch(
   const authenticateApiKey = async (
     allowedTypes: ApiKeyType[]
   ): Promise<
-    | { ok: true; key: ApiKeyRecord; environment: Environment }
+    | { ok: true; key: ApiKeyRecord; environment: Environment; cacheStatus: "HIT" | "MISS" | "BYPASS" }
     | { ok: false; response: Response }
   > => {
     const token = extractBearerToken(request);
@@ -394,11 +394,11 @@ export async function handleWorkerFetch(
         response: jsonResponse({ error: "Invalid or unauthorized API key." }, 403),
       };
     }
-    const environment = await storage.getEnvironment(record.environmentId);
+    const { environment, cacheStatus } = await storage.getEnvironmentCached(record.environmentId);
     if (!environment) {
       return { ok: false, response: jsonResponse({ error: "Environment not found." }, 404) };
     }
-    return { ok: true, key: record, environment };
+    return { ok: true, key: record, environment, cacheStatus };
   };
 
   const publishEnvironment = (
@@ -428,12 +428,15 @@ export async function handleWorkerFetch(
     if (method === "GET" && pathname === "/api/v1/sync/flags") {
       const auth = await authenticateApiKey(["server"]);
       if (!auth.ok) return wrap(auth.response);
-      const { environment } = auth;
+      const { environment, cacheStatus } = auth;
       if (parseEtagMatch(request, environment.revision)) {
         return wrap(
           new Response(null, {
             status: 304,
-            headers: { ETag: `"${environment.revision}"` },
+            headers: {
+              ETag: `"${environment.revision}"`,
+              "X-Flags-Edge-Cache": cacheStatus,
+            },
           })
         );
       }
@@ -441,6 +444,7 @@ export async function handleWorkerFetch(
         jsonResponse(environment.document, 200, {
           ETag: `"${environment.revision}"`,
           "Cache-Control": "no-cache",
+          "X-Flags-Edge-Cache": cacheStatus,
         })
       );
     }
@@ -488,7 +492,10 @@ export async function handleWorkerFetch(
         return wrap(
           new Response(null, {
             status: 304,
-            headers: { ETag: `"${etag}"` },
+            headers: {
+              ETag: `"${etag}"`,
+              "X-Flags-Edge-Cache": auth.cacheStatus,
+            },
           })
         );
       }
@@ -517,6 +524,7 @@ export async function handleWorkerFetch(
           {
             ETag: `"${etag}"`,
             "Cache-Control": "no-cache",
+            "X-Flags-Edge-Cache": auth.cacheStatus,
           }
         )
       );

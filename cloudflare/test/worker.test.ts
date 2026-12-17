@@ -96,6 +96,41 @@ function createMockD1(): { db: D1Database; close: () => void } {
   return { db, close: () => sqlite.close() };
 }
 
+function createMockKv(): { kv: KVNamespace; store: Map<string, string> } {
+  const store = new Map<string, string>();
+  const kv = {
+    async get(key: string, type?: unknown) {
+      const raw = store.get(key) ?? null;
+      if (raw === null) return null;
+      if (type === "json") {
+        return JSON.parse(raw);
+      }
+      return raw;
+    },
+    async put(key: string, value: string | ArrayBuffer | ArrayBufferView | ReadableStream) {
+      const text =
+        typeof value === "string"
+          ? value
+          : value instanceof ArrayBuffer
+            ? new TextDecoder().decode(value)
+            : ArrayBuffer.isView(value)
+              ? new TextDecoder().decode(value)
+              : await new Response(value).text();
+      store.set(key, text);
+    },
+    async delete(key: string) {
+      store.delete(key);
+    },
+    async list() {
+      return { keys: [...store.keys()].map((name) => ({ name })), list_complete: true, cacheStatus: null };
+    },
+    async getWithMetadata() {
+      return { value: null, metadata: null, cacheStatus: null };
+    },
+  } as unknown as KVNamespace;
+  return { kv, store };
+}
+
 function createMockCtx() {
   const pending: Promise<unknown>[] = [];
   const ctx: ExecutionContext = {
@@ -608,5 +643,75 @@ describe("@pallattu/flags-cloudflare Worker", () => {
       wh.rawBody
     );
     expect(wh.headers["x-pallattu-signature"]).toBe(expectedSig);
+  });
+
+  it("caches environment documents and API keys in FLAGS_KV with write-through and revocation invalidation", async () => {
+    const { kv, store } = createMockKv();
+    const { call } = setupWorker({ FLAGS_KV: kv });
+
+    // Bootstrap default project & environments
+    await call("/api/v1/admin/projects");
+
+    // Create a server key
+    const keyRes = await call("/api/v1/admin/environments/default-prod/keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "edge-server", type: "server" }),
+    });
+    expect(keyRes.status).toBe(201);
+    const createdKey = (await keyRes.json()) as { key: { id: string; secret: string } };
+    const secret = createdKey.key.secret;
+
+    // Clear env-doc cache to simulate a cold KV edge read
+    store.delete("env-doc:default-prod");
+
+    const syncMiss = await call("/api/v1/sync/flags", {
+      headers: { Authorization: `Bearer ${secret}` },
+    });
+    expect(syncMiss.status).toBe(200);
+    expect(syncMiss.headers.get("X-Flags-Edge-Cache")).toBe("MISS");
+    const etag1 = syncMiss.headers.get("ETag");
+
+    const syncHit = await call("/api/v1/sync/flags", {
+      headers: { Authorization: `Bearer ${secret}` },
+    });
+    expect(syncHit.status).toBe(200);
+    expect(syncHit.headers.get("X-Flags-Edge-Cache")).toBe("HIT");
+    expect(syncHit.headers.get("ETag")).toBe(etag1);
+
+    // Put a flag via admin API -> should write-through to KV immediately
+    const putRes = await call("/api/v1/admin/environments/default-prod/flags/ai-search-enabled", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "boolean",
+        state: "ENABLED",
+        variants: { on: true, off: false },
+        defaultVariant: "on",
+      }),
+    });
+    expect(putRes.status).toBe(200);
+
+    const syncAfterWrite = await call("/api/v1/sync/flags", {
+      headers: { Authorization: `Bearer ${secret}` },
+    });
+    expect(syncAfterWrite.status).toBe(200);
+    expect(syncAfterWrite.headers.get("X-Flags-Edge-Cache")).toBe("HIT");
+    const etag2 = syncAfterWrite.headers.get("ETag");
+    expect(etag2).not.toBe(etag1);
+    const doc = (await syncAfterWrite.json()) as { flags: Record<string, { defaultVariant: string }> };
+    expect(doc.flags["ai-search-enabled"]?.defaultVariant).toBe("on");
+
+    // Revoking the API key should immediately invalidate its KV entry
+    const revokeRes = await call(
+      `/api/v1/admin/environments/default-prod/keys/${createdKey.key.id}`,
+      { method: "DELETE" }
+    );
+    expect(revokeRes.status).toBe(200);
+
+    const syncRevoked = await call("/api/v1/sync/flags", {
+      headers: { Authorization: `Bearer ${secret}` },
+    });
+    expect(syncRevoked.status).toBe(403);
   });
 });
