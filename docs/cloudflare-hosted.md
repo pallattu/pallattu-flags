@@ -1,6 +1,6 @@
 # Hosted on Cloudflare Workers & D1
 
-Run one shared Pallattu Flags control plane on Cloudflare (including the **$0/month Free plan**) to serve all of your own Spring Boot, Node.js, React, and Angular apps from a custom domain such as `https://api.flags.pallattu.dev`.
+Run one shared Pallattu Flags control plane on Cloudflare (including the **$0/month Free plan**) to serve all of your own Spring Boot, Node.js, React, and Angular apps from a custom domain such as `https://flags-api.pallattu.dev`.
 
 ## Architecture
 
@@ -23,15 +23,16 @@ npx cf auth login
 ### 2. Create the D1 Database and Apply Schema
 
 ```sh
-npx cf d1 create pallattu-flags-db
-npm run db:migrate:remote -w @pallattu/flags-cloudflare
+npx cf d1 create --name pallattu-flags-db
+# Replace <DATABASE_UUID> with the UUID printed above:
+npx cf d1 migrations apply <DATABASE_UUID> --dir ./migrations
 ```
 
-If `npx cf d1 create` prints a new database UUID, set it in `cloudflare/cloudflare.config.ts` (`bindings.d1({ name: "pallattu-flags-db", id: "<DATABASE_UUID>" })`).
+Export `CLOUDFLARE_D1_ID=<DATABASE_UUID>` (or add `id: "<DATABASE_UUID>"` to `bindings.d1(...)` in `cloudflare/cloudflare.config.ts`).
 
 ### 3. Configure Allowed CORS Origins and Admin Secrets
 
-In `cloudflare/cloudflare.config.ts`, set `CORS_ORIGINS` to a comma-separated list of your own frontend domains (for example `"https://app.pallattu.dev,https://staging.pallattu.dev"`).
+Set `CORS_ORIGINS` (via environment variable or `cloudflare/cloudflare.config.ts`) to a comma-separated list of your own frontend domains (for example `"https://app.pallattu.dev,https://staging.pallattu.dev"`).
 
 To also enable a CLI/CI bearer token (`ADMIN_TOKEN`), set it as a Worker secret:
 
@@ -45,13 +46,15 @@ npx wrangler secret put ADMIN_TOKEN --name pallattu-flags
 
 ```sh
 npm run build -w @pallattu/flags-cloudflare
-cd cloudflare && npx cf deploy
+cd cloudflare && CLOUDFLARE_D1_ID=<DATABASE_UUID> CLOUDFLARE_WORKER_DOMAIN=flags-api.pallattu.dev npx cf deploy
 ```
+
+> **Note:** Use a first-level subdomain like `flags-api.pallattu.dev` (not `api.flags.pallattu.dev`) so Cloudflare's free Universal SSL `*.pallattu.dev` certificate covers it automatically.
 
 ### 5. Attach a Custom Domain & Protect with Cloudflare Access
 
-1. In the Cloudflare dashboard, open **Workers & Pages -> pallattu-flags -> Settings -> Domains & Routes** and add your custom domain (for example `api.flags.pallattu.dev`).
-2. In **Cloudflare Zero Trust -> Access -> Applications**, create a self-hosted application for `api.flags.pallattu.dev` covering `/` and `/api/v1/admin/*` with your login policy, and add a Bypass rule for `/api/v1/sync/*` and `/ofrep/v1/*`.
+1. Either set `CLOUDFLARE_WORKER_DOMAIN=flags-api.pallattu.dev` during `cf deploy`, or in the Cloudflare dashboard open **Workers & Pages -> pallattu-flags -> Settings -> Domains & Routes** and add `flags-api.pallattu.dev`.
+2. In **Cloudflare Zero Trust -> Access -> Applications**, create a self-hosted application for `flags-api.pallattu.dev` covering `/` and `/api/v1/admin/*` with your login policy, and add a Bypass rule for `/api/v1/sync/*` and `/ofrep/v1/*`.
 3. Copy your **Team Domain** (for example `yourteam.cloudflareaccess.com`) and **Application Audience (AUD) Tag** into `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` in `cloudflare/cloudflare.config.ts`, then redeploy (`npx cf deploy`).
 
 ## Connecting Your Own Applications
@@ -63,7 +66,7 @@ Create one Project per application (with `development`, `staging`, and `producti
 ```yaml
 pallattu:
   flags:
-    server-url: https://api.flags.pallattu.dev
+    server-url: https://flags-api.pallattu.dev
     api-key: ${PALLATTU_SERVER_KEY}
     sync-mode: POLLING
     poll-interval-ms: 10000
@@ -76,7 +79,7 @@ pallattu:
 import { PallattuFlagsClient } from "@pallattu/flags";
 
 const client = new PallattuFlagsClient({
-  serverUrl: "https://api.flags.pallattu.dev",
+  serverUrl: "https://flags-api.pallattu.dev",
   apiKey: process.env.PALLATTU_SERVER_KEY,
   syncMode: "polling",
   pollIntervalMs: 10_000,
@@ -90,7 +93,7 @@ await client.ready();
 ```tsx
 <FlagsProvider
   options={{
-    serverUrl: "https://api.flags.pallattu.dev",
+    serverUrl: "https://flags-api.pallattu.dev",
     apiKey: import.meta.env.VITE_PALLATTU_CLIENT_KEY,
     context: { targetingKey: user.id, plan: user.plan },
     pollIntervalMs: 15_000,
@@ -104,7 +107,7 @@ await client.ready();
 
 ```ts
 provideFeatureFlags({
-  serverUrl: "https://api.flags.pallattu.dev",
+  serverUrl: "https://flags-api.pallattu.dev",
   apiKey: environment.pallattuClientKey,
   context: { targetingKey: user.id },
   pollIntervalMs: 15_000,

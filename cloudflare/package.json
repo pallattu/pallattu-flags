@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "deploy": "cf deploy",
     "db:migrate:local": "cf d1 migrations apply pallattu-flags-db --local --dir ./migrations",
-    "db:migrate:remote": "cf d1 migrations apply pallattu-flags-db --remote --dir ./migrations"
+    "db:migrate": "cf d1 migrations apply"
   },
   "dependencies": {
     "@pallattu/flags": "0.2.0"

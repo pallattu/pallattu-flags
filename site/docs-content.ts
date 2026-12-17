@@ -187,16 +187,16 @@ node server/dist/index.js`,
     code: `# 1. Log in, create D1 database, and apply migrations
 cd cloudflare
 npx cf auth login
-npx cf d1 create pallattu-flags-db
-npm run db:migrate:remote
+npx cf d1 create --name pallattu-flags-db
+npx cf d1 migrations apply <DATABASE_UUID> --dir ./migrations
 
 # 2. Deploy Worker + Admin Console static assets
-npx cf deploy
+CLOUDFLARE_D1_ID=<DATABASE_UUID> CLOUDFLARE_WORKER_DOMAIN=flags-api.pallattu.dev npx cf deploy
 
 # 3. Connect your Spring Boot & Node.js apps (polling + ETag)
 # Spring Boot: sync-mode: POLLING
 const client = new PallattuFlagsClient({
-  serverUrl: "https://api.flags.pallattu.dev",
+  serverUrl: "https://flags-api.pallattu.dev",
   apiKey: process.env.PALLATTU_SERVER_KEY,
   syncMode: "polling",
   pollIntervalMs: 10_000,
