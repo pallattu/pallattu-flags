@@ -1,6 +1,6 @@
 {
   "name": "@pallattu/flags-react",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Thin React provider and hooks wrapping @pallattu/flags-web.",
   "type": "module",
   "main": "./dist/index.js",
@@ -34,7 +34,7 @@
   "author": "Jacob George",
   "license": "MIT",
   "dependencies": {
-    "@pallattu/flags-web": "^0.2.0"
+    "@pallattu/flags-web": "^0.3.0"
   },
   "peerDependencies": {
     "react": ">=18.0.0"

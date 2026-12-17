@@ -2,6 +2,16 @@
 
 All notable changes to Pallattu Flags will be documented in this file.
 
+## [0.3.0] - 2026-12-16
+
+Cloudflare Workers + D1 hosted control plane, Admin Console multi-project UX, beginner-friendly docs landing page, and public npm package publishing support.
+
+### Added
+- **Cloudflare Workers + D1 Hosted Control Plane (`@pallattu/flags-cloudflare`):** Run a single shared hosted instance on Cloudflare (Workers, D1, Workers Static Assets, Cron Triggers, Cloudflare Access RS256 JWT auth, and multi-origin `CORS_ORIGINS` allowlisting) documented in `docs/cloudflare-hosted.md`.
+- **Admin Console Project & Environment Dialogs:** Create projects (`+` next to Project, optionally bootstrapping `development` and `production` environments) and new environments directly from the header toolbar in `@pallattu/flags-ui`.
+- **Start Here Overview Landing Page (`https://flags.pallattu.dev/`):** Beginner-friendly introduction explaining feature flags, architecture flow, interactive live flag toggle preview, local Docker/JS/Java quickstart, and Key Terms glossary.
+- **Reactive React Provider Context (`@pallattu/flags-react`):** Stabilized `<FlagsProvider>` against inline `options` re-renders and added reactive `context` prop updates that call `client.setContext(...)` when evaluation context changes.
+
 ## [0.2.0] - 2026-12-16
 
 Enterprise auditing, lifecycle automation, scoped access control, and browser developer experience release.

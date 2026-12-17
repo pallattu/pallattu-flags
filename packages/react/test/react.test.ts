@@ -54,4 +54,22 @@ describe("@pallattu/flags-react", () => {
     expect(second).toBe("<div>false:Starter:25:light</div>");
     client.close();
   });
+
+  it("creates an internal client from options and context props cleanly", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        FlagsProvider,
+        {
+          options: {
+            syncMode: "manual",
+            cacheKey: false,
+            initialFlags: [{ key: "beta", value: true, reason: "STATIC" }],
+          },
+          context: { targetingKey: "user-42", platform: "web" },
+        },
+        createElement(FlagPreview)
+      )
+    );
+    expect(html).toBe("<div>true:Standard:10:light</div>");
+  });
 });

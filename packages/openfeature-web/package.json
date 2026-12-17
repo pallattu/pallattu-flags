@@ -1,6 +1,6 @@
 {
   "name": "@pallattu/flags-openfeature-web",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "OpenFeature web provider wrapping the zero-dependency @pallattu/flags-web client.",
   "type": "module",
   "main": "./dist/index.js",
@@ -34,7 +34,7 @@
   "author": "Jacob George",
   "license": "MIT",
   "dependencies": {
-    "@pallattu/flags-web": "^0.2.0"
+    "@pallattu/flags-web": "^0.3.0"
   },
   "peerDependencies": {
     "@openfeature/web-sdk": ">=1.0.0"

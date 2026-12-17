@@ -1,6 +1,6 @@
 {
   "name": "@pallattu/flags-cloudflare",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +12,7 @@
     "db:migrate": "cf d1 migrations apply"
   },
   "dependencies": {
-    "@pallattu/flags": "0.2.0"
+    "@pallattu/flags": "0.3.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.1.1",

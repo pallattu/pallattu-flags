@@ -1,6 +1,7 @@
 import {
   PallattuWebClient,
   type PallattuWebClientOptions,
+  type WebEvaluationContext,
 } from "@pallattu/flags-web";
 import {
   createContext,
@@ -8,6 +9,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -17,15 +19,53 @@ const FlagsContext = createContext<PallattuWebClient | null>(null);
 export interface FlagsProviderProps {
   client?: PallattuWebClient;
   options?: PallattuWebClientOptions;
+  context?: WebEvaluationContext;
   children?: ReactNode;
 }
 
 /** Provides a PallattuWebClient instance to descendant React components. */
-export function FlagsProvider({ client, options, children }: FlagsProviderProps) {
-  const resolvedClient = useMemo(
-    () => client ?? new PallattuWebClient(options),
-    [client, options]
-  );
+export function FlagsProvider({
+  client,
+  options,
+  context,
+  children,
+}: FlagsProviderProps) {
+  const effectiveContext = context ?? options?.context;
+  const serializedContext = JSON.stringify(effectiveContext ?? null);
+  const initialContextRef = useRef<WebEvaluationContext | undefined>(effectiveContext);
+  initialContextRef.current = effectiveContext;
+
+  const resolvedClient = useMemo(() => {
+    if (client) {
+      return client;
+    }
+    return new PallattuWebClient({
+      ...options,
+      context: initialContextRef.current,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    client,
+    options?.serverUrl,
+    options?.apiKey,
+    options?.syncMode,
+    options?.pollIntervalMs,
+    options?.requestTimeoutMs,
+    options?.cacheKey,
+    options?.autoStart,
+  ]);
+
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      return;
+    }
+    if (effectiveContext !== undefined) {
+      void resolvedClient.setContext(effectiveContext);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedClient, serializedContext]);
 
   useEffect(() => {
     const ownsClient = client === undefined;

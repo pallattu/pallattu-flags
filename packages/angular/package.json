@@ -1,6 +1,6 @@
 {
   "name": "@pallattu/flags-angular",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Standalone Angular provider, reactive signals, structural directive, and route guard wrapping @pallattu/flags-web.",
   "type": "module",
   "sideEffects": false,
@@ -35,7 +35,7 @@
   "author": "Jacob George",
   "license": "MIT",
   "dependencies": {
-    "@pallattu/flags-web": "^0.2.0"
+    "@pallattu/flags-web": "^0.3.0"
   },
   "peerDependencies": {
     "@angular/core": ">=17.0.0",
