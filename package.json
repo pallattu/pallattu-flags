@@ -8,12 +8,13 @@
   "workspaces": [
     "packages/*",
     "server",
-    "ui"
+    "ui",
+    "cloudflare"
   ],
   "scripts": {
     "dev": "vite",
-    "build": "npm run build -w @pallattu/flags && npm run build -w @pallattu/flags-web && npm run build -w @pallattu/flags-openfeature-server && npm run build -w @pallattu/flags-openfeature-web && npm run build -w @pallattu/flags-react && npm run build -w @pallattu/flags-angular && npm run build -w @pallattu/flags-cli && npm run build -w @pallattu/flags-server && npm run build -w @pallattu/flags-ui",
-    "typecheck": "npm run typecheck -w @pallattu/flags && npm run typecheck -w @pallattu/flags-web && npm run typecheck -w @pallattu/flags-openfeature-server && npm run typecheck -w @pallattu/flags-openfeature-web && npm run typecheck -w @pallattu/flags-react && npm run typecheck -w @pallattu/flags-angular && npm run typecheck -w @pallattu/flags-cli && npm run typecheck -w @pallattu/flags-server && npm run typecheck -w @pallattu/flags-ui",
+    "build": "npm run build -w @pallattu/flags && npm run build -w @pallattu/flags-web && npm run build -w @pallattu/flags-openfeature-server && npm run build -w @pallattu/flags-openfeature-web && npm run build -w @pallattu/flags-react && npm run build -w @pallattu/flags-angular && npm run build -w @pallattu/flags-cli && npm run build -w @pallattu/flags-server && npm run build -w @pallattu/flags-ui && npm run build -w @pallattu/flags-cloudflare",
+    "typecheck": "npm run typecheck -w @pallattu/flags && npm run typecheck -w @pallattu/flags-web && npm run typecheck -w @pallattu/flags-openfeature-server && npm run typecheck -w @pallattu/flags-openfeature-web && npm run typecheck -w @pallattu/flags-react && npm run typecheck -w @pallattu/flags-angular && npm run typecheck -w @pallattu/flags-cli && npm run typecheck -w @pallattu/flags-server && npm run typecheck -w @pallattu/flags-ui && npm run typecheck -w @pallattu/flags-cloudflare",
     "build:demo": "vite build --base=./ --outDir dist-demo",
     "test": "vitest run",
     "test:watch": "vitest",

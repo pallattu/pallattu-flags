@@ -2,7 +2,7 @@
 
 A self-hosted, cloud-agnostic feature toggling platform built on the OpenFeature specification (including OFREP) with zero-runtime-dependency core SDKs.
 
-[Live Docs & Interactive Playground](https://flags.pallattu.dev/) | [Integration Recipes](docs/recipes.md) | [Roadmap](BACKLOG.md) | [Spec v1](spec/v1/protocol.md)
+[Live Docs & Interactive Playground](https://flags.pallattu.dev/) | [Cloudflare Hosted Setup](docs/cloudflare-hosted.md) | [Integration Recipes](docs/recipes.md) | [Roadmap](BACKLOG.md) | [Spec v1](spec/v1/protocol.md)
 
 Designed for teams that want to run feature flag infrastructure inside their own cloud accounts (AWS, GCP, Azure, or on-prem) without third-party SaaS lock-in, heavy runtime dependency trees, or user attribute data leaving their network.
 
@@ -94,7 +94,8 @@ npm run build:demo  # Build static site to dist-demo/
 - `server/` - Self-hosted control plane, ruleset sync API (`/api/v1/sync/*`), OFREP (`/ofrep/v1/*`), SQLite + PostgreSQL storage (verified against Postgres 16 in CI), scoped RBAC + OIDC/JWT SSO + browser PKCE auth config (`/api/v1/auth/config`), protected environments & 4-eyes enforcement, tamper-evident hash-chained audit logs (search, CSV/NDJSON export, `/audit/verify`), signed outbound webhooks (`X-Pallattu-Signature` + delivery logs), revision history & rollback, Change Request approvals, scheduled flag changes, environment promotion, evaluation telemetry / stale detection, static snapshot export, and Prometheus `/metrics`.
 - `ui/` - Zero-dependency accessible Admin Web Console with visual rule/rollout/prerequisite builder, flag archival toggle, Audit search/verify/CSV export, OIDC PKCE SSO login, and Governance tab (Protected Env toggle, Environment Promotion, Change Requests, Revisions/Rollback, Telemetry, Scheduled Changes, Webhooks).
 - `site/` & `index.html` - Interactive docs and live playground site deployed to GitHub Pages (https://flags.pallattu.dev/).
-- `docs/` - Integration recipes ([docs/recipes.md](docs/recipes.md)) and benchmark evidence ([docs/release-evidence.md](docs/release-evidence.md)).
+- `cloudflare/` - Hosted control plane package for Cloudflare Workers + D1 (`D1Storage`, Workers Static Assets for the Admin Console, Cron Trigger scheduled changes, Cloudflare Access JWT auth, and multi-origin CORS allowlisting; see [docs/cloudflare-hosted.md](docs/cloudflare-hosted.md)).
+- `docs/` - Integration recipes ([docs/recipes.md](docs/recipes.md)), Cloudflare hosted guide ([docs/cloudflare-hosted.md](docs/cloudflare-hosted.md)), and benchmark evidence ([docs/release-evidence.md](docs/release-evidence.md)).
 - `examples/` - Minimal starter projects for Spring Boot, Node.js, React, and Angular.
 - `packages/` - TypeScript/JavaScript packages (`@pallattu/flags` with opt-in batched telemetry, `@pallattu/flags-web` with QA/dev URL overrides, `@pallattu/flags-openfeature-server`, `@pallattu/flags-openfeature-web`, `@pallattu/flags-react`, `@pallattu/flags-angular`, `@pallattu/flags-cli`).
 - `java/` - Java 17+ Maven modules under `dev.pallattu` (`pallattu-flags-core` with prerequisites & telemetry batching, `pallattu-flags-openfeature`, `pallattu-flags-spring-boot-starter`).

@@ -5,7 +5,8 @@ export default defineConfig({
     include: [
       "packages/*/test/**/*.test.ts",
       "server/test/**/*.test.ts",
-      "ui/test/**/*.test.ts"
+      "ui/test/**/*.test.ts",
+      "cloudflare/test/**/*.test.ts"
     ]
   }
 });

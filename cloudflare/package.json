@@ -1,0 +1,22 @@
+{
+  "name": "@pallattu/flags-cloudflare",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "tsc -p tsconfig.json --noEmit && cf build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "deploy": "cf deploy",
+    "db:migrate:local": "cf d1 migrations apply pallattu-flags-db --local --dir ./migrations",
+    "db:migrate:remote": "cf d1 migrations apply pallattu-flags-db --remote --dir ./migrations"
+  },
+  "dependencies": {
+    "@pallattu/flags": "0.2.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.1.1",
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "cf": "^1.1.0"
+  }
+}

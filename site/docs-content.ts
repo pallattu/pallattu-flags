@@ -180,6 +180,34 @@ node server/dist/index.js`,
     ]
   },
   {
+    id: "cloudflare-hosted",
+    title: "Hosted on Cloudflare (Workers + D1)",
+    summary: "Run one shared control plane on Cloudflare Workers, D1, Static Assets, Cron Triggers, and Cloudflare Access on the $0/month Free plan.",
+    highlights: ["Workers + D1", "Cloudflare Access", "ETag Polling", "Cron Schedules"],
+    code: `# 1. Log in, create D1 database, and apply migrations
+cd cloudflare
+npx cf auth login
+npx cf d1 create pallattu-flags-db
+npm run db:migrate:remote
+
+# 2. Deploy Worker + Admin Console static assets
+npx cf deploy
+
+# 3. Connect your Spring Boot & Node.js apps (polling + ETag)
+# Spring Boot: sync-mode: POLLING
+const client = new PallattuFlagsClient({
+  serverUrl: "https://api.flags.pallattu.dev",
+  apiKey: process.env.PALLATTU_SERVER_KEY,
+  syncMode: "polling",
+  pollIntervalMs: 10_000,
+});`,
+    notes: [
+      "Protect / and /api/v1/admin/* with Cloudflare Access; bypass Access for /api/v1/sync/* and /ofrep/v1/* (API key auth).",
+      "Configure CORS_ORIGINS in cloudflare.config.ts to restrict OFREP browser requests to your own frontend domains.",
+      "See docs/cloudflare-hosted.md for the full setup checklist."
+    ]
+  },
+  {
     id: "governance",
     title: "Governance, Auditing & Webhooks",
     summary: "Protected environments (4-eyes), tamper-evident audit chains, signed webhooks, scheduled changes, and OIDC PKCE.",

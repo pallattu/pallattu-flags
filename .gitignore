@@ -20,6 +20,10 @@ target/
 *.sqlite3
 .env
 .env.local
+.dev.vars
+.cloudflare/
+.wrangler/
+cloudflare/dist/
 
 # OS & IDEs
 .DS_Store
