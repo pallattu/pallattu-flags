@@ -902,13 +902,13 @@ function updateSsoButtons(): void {
   }
 }
 
-async function refreshAll(): Promise<void> {
+async function refreshAll(preferredProjectId?: string, preferredEnvId?: string): Promise<void> {
   try {
     await updateWhoamiBadge();
 
     const projects = await api.listProjects();
     const projectSelect = document.getElementById("project-select") as HTMLSelectElement;
-    const prevProjectId = projectSelect.value;
+    const prevProjectId = preferredProjectId ?? projectSelect.value;
     projectSelect.replaceChildren(
       ...projects.map((p) => {
         const opt = document.createElement("option");
@@ -922,6 +922,7 @@ async function refreshAll(): Promise<void> {
     }
 
     if (projects.length === 0) {
+      currentEnv = null;
       setStatus("No projects found.");
       return;
     }
@@ -929,7 +930,7 @@ async function refreshAll(): Promise<void> {
     const envs = await api.listEnvironments(projectSelect.value);
     projectEnvs = envs;
     const envSelect = document.getElementById("env-select") as HTMLSelectElement;
-    const prevEnvId = envSelect.value;
+    const prevEnvId = preferredEnvId ?? envSelect.value;
     envSelect.replaceChildren(
       ...envs.map((e) => {
         const opt = document.createElement("option");
@@ -944,6 +945,9 @@ async function refreshAll(): Promise<void> {
     if (envs.length > 0) {
       await selectEnvironment(envSelect.value);
       setStatus(`Loaded ${currentEnv?.name ?? "environment"}.`);
+    } else {
+      currentEnv = null;
+      setStatus("No environments in this project yet. Click + to create one.");
     }
   } catch (err) {
     setStatus(err instanceof Error ? err.message : String(err), true);
@@ -992,6 +996,79 @@ function wireEvents(): void {
 
   document.getElementById("new-flag-btn")?.addEventListener("click", () => openFlagDialog());
   document.getElementById("new-segment-btn")?.addEventListener("click", () => openSegmentDialog());
+
+  const projectDialog = document.getElementById("project-dialog") as HTMLDialogElement | null;
+  document.getElementById("new-project-btn")?.addEventListener("click", () => {
+    (document.getElementById("project-form") as HTMLFormElement | null)?.reset();
+    projectDialog?.showModal();
+  });
+  projectDialog?.addEventListener("close", () => {
+    const action = projectDialog.returnValue;
+    projectDialog.returnValue = "";
+    if (action !== "save") return;
+    void (async () => {
+      try {
+        const name = (document.getElementById("project-name-input") as HTMLInputElement).value.trim();
+        const idRaw = (document.getElementById("project-id-input") as HTMLInputElement).value.trim();
+        const description = (
+          document.getElementById("project-desc-input") as HTMLInputElement
+        ).value.trim();
+        const createDefaults = (
+          document.getElementById("project-default-envs-input") as HTMLInputElement
+        ).checked;
+        if (!name) return;
+
+        const project = await api.createProject({
+          ...(idRaw ? { id: idRaw } : {}),
+          name,
+          ...(description ? { description } : {}),
+        });
+        let preferredEnvId: string | undefined;
+        if (createDefaults) {
+          const dev = await api.createEnvironment(project.id, {
+            id: `${project.id}-dev`,
+            key: "development",
+            name: "Development",
+          });
+          await api.createEnvironment(project.id, {
+            id: `${project.id}-prod`,
+            key: "production",
+            name: "Production",
+          });
+          preferredEnvId = dev.id;
+        }
+        await refreshAll(project.id, preferredEnvId);
+        setStatus(`Created project "${project.name}".`);
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : String(err), true);
+      }
+    })();
+  });
+
+  const envDialog = document.getElementById("env-dialog") as HTMLDialogElement | null;
+  document.getElementById("new-env-btn")?.addEventListener("click", () => {
+    (document.getElementById("env-form") as HTMLFormElement | null)?.reset();
+    envDialog?.showModal();
+  });
+  envDialog?.addEventListener("close", () => {
+    const action = envDialog.returnValue;
+    envDialog.returnValue = "";
+    if (action !== "save") return;
+    const projectId = (document.getElementById("project-select") as HTMLSelectElement).value;
+    if (!projectId) return;
+    void (async () => {
+      try {
+        const name = (document.getElementById("env-name-input") as HTMLInputElement).value.trim();
+        const key = (document.getElementById("env-key-input") as HTMLInputElement).value.trim();
+        if (!name || !key) return;
+        const created = await api.createEnvironment(projectId, { key, name });
+        await refreshAll(projectId, created.id);
+        setStatus(`Created environment "${created.name}".`);
+      } catch (err) {
+        setStatus(err instanceof Error ? err.message : String(err), true);
+      }
+    })();
+  });
 
   document.getElementById("flag-type-input")?.addEventListener("change", (e) => {
     visualFlag.type = (e.target as HTMLSelectElement).value as UiFlagDefinition["type"];

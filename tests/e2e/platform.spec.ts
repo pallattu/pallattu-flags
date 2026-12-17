@@ -88,6 +88,28 @@ test.describe("Pallattu Flags Platform E2E", () => {
     await expect(page.locator("#role-badge")).toContainText("role: admin");
     await expect(page.locator("#panel-flags")).toBeVisible();
 
+    // Create a new project & extra environment via header dialogs
+    await page.click("#new-project-btn");
+    await expect(page.locator("#project-dialog")).toBeVisible();
+    await page.fill("#project-name-input", "E2E App");
+    await page.fill("#project-id-input", "e2e-app");
+    await page.click('#project-form button[type="submit"][value="save"]');
+    await expect(page.locator("#project-dialog")).toBeHidden();
+    await expect(page.locator("#project-select")).toHaveValue("e2e-app");
+    await expect(page.locator("#env-select option")).toHaveCount(2);
+
+    await page.click("#new-env-btn");
+    await expect(page.locator("#env-dialog")).toBeVisible();
+    await page.fill("#env-name-input", "Staging");
+    await page.fill("#env-key-input", "staging");
+    await page.click('#env-form button[type="submit"][value="save"]');
+    await expect(page.locator("#env-dialog")).toBeHidden();
+    await expect(page.locator("#env-select option")).toHaveCount(3);
+
+    // Switch back to default project for the remaining lifecycle checks
+    await page.selectOption("#project-select", "default");
+    await expect(page.locator("#env-select")).toContainText("Development");
+
     // Create a new flag with the visual rule builder
     await page.click("#new-flag-btn");
     const dialog = page.locator("#flag-dialog");

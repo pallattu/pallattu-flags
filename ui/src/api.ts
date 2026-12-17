@@ -217,11 +217,37 @@ export class AdminApiClient {
     return res.projects;
   }
 
+  async createProject(input: {
+    id?: string;
+    name: string;
+    description?: string;
+  }): Promise<UiProject> {
+    const res = await this.request<{ project: UiProject }>("/api/v1/admin/projects", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    return res.project;
+  }
+
   async listEnvironments(projectId: string): Promise<UiEnvironment[]> {
     const res = await this.request<{ environments: UiEnvironment[] }>(
       `/api/v1/admin/projects/${encodeURIComponent(projectId)}/environments`
     );
     return res.environments;
+  }
+
+  async createEnvironment(
+    projectId: string,
+    input: { id?: string; key: string; name: string }
+  ): Promise<UiEnvironment> {
+    const res = await this.request<{ environment: UiEnvironment }>(
+      `/api/v1/admin/projects/${encodeURIComponent(projectId)}/environments`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      }
+    );
+    return res.environment;
   }
 
   async getEnvironment(envId: string): Promise<UiEnvironment> {

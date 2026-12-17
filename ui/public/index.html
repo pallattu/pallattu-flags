@@ -15,14 +15,20 @@
       <span class="badge" id="role-badge">role: -</span>
     </div>
     <div class="controls">
-      <label class="control-group">
-        <span>Project</span>
-        <select id="project-select" aria-label="Project"></select>
-      </label>
-      <label class="control-group">
-        <span>Environment</span>
-        <select id="env-select" aria-label="Environment"></select>
-      </label>
+      <div class="control-group">
+        <label for="project-select">Project</label>
+        <div class="select-with-btn">
+          <select id="project-select" aria-label="Project"></select>
+          <button type="button" id="new-project-btn" class="btn small" aria-label="New project" title="Create new project">+</button>
+        </div>
+      </div>
+      <div class="control-group">
+        <label for="env-select">Environment</label>
+        <div class="select-with-btn">
+          <select id="env-select" aria-label="Environment"></select>
+          <button type="button" id="new-env-btn" class="btn small" aria-label="New environment" title="Create new environment">+</button>
+        </div>
+      </div>
       <label class="control-group">
         <span>Admin Token</span>
         <input id="admin-token-input" type="password" placeholder="Optional Bearer token" autocomplete="off">
@@ -404,6 +410,50 @@
     <form method="dialog" class="dialog-actions">
       <button type="submit" value="cancel" class="btn" autofocus>Cancel</button>
       <button type="submit" value="confirm" class="btn danger">Delete</button>
+    </form>
+  </dialog>
+
+  <dialog id="project-dialog" aria-labelledby="project-dialog-title" closedby="any">
+    <h1 id="project-dialog-title">Create Project</h1>
+    <form id="project-form" method="dialog" class="dialog-form">
+      <label class="stack">
+        <span>Project Name</span>
+        <input id="project-name-input" type="text" required placeholder="Bible Study">
+      </label>
+      <label class="stack">
+        <span>Project ID (optional slug)</span>
+        <input id="project-id-input" type="text" placeholder="biblestudy">
+      </label>
+      <label class="stack">
+        <span>Description (optional)</span>
+        <input id="project-desc-input" type="text" placeholder="Web, iOS, and Android application flags">
+      </label>
+      <label class="inline-form" style="align-items:center;margin-bottom:0.5rem">
+        <input id="project-default-envs-input" type="checkbox" checked>
+        <span>Create default development &amp; production environments</span>
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn">Cancel</button>
+        <button type="submit" value="save" class="btn primary">Create Project</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="env-dialog" aria-labelledby="env-dialog-title" closedby="any">
+    <h1 id="env-dialog-title">Create Environment</h1>
+    <form id="env-form" method="dialog" class="dialog-form">
+      <label class="stack">
+        <span>Environment Name</span>
+        <input id="env-name-input" type="text" required placeholder="Staging">
+      </label>
+      <label class="stack">
+        <span>Environment Key</span>
+        <input id="env-key-input" type="text" required placeholder="staging">
+      </label>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn">Cancel</button>
+        <button type="submit" value="save" class="btn primary">Create Environment</button>
+      </div>
     </form>
   </dialog>
 

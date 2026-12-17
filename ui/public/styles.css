@@ -109,6 +109,12 @@ body {
   color: var(--muted);
 }
 
+.select-with-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
 input,
 select,
 textarea,
