@@ -42,16 +42,15 @@ npx wrangler secret put ADMIN_TOKEN --name pallattu-flags
 
 (Or pass `--secrets-file secrets.json` to `npx cf deploy`.)
 
-### 4. Automatic Deploy via GitHub Actions (Recommended)
+### 4. Automatic Deploy via Cloudflare Workers Builds (Recommended)
 
-The workflow in `.github/workflows/deploy-cloudflare.yml` builds `@pallattu/flags-cloudflare`, runs a dry-run check, applies D1 migrations (when `CLOUDFLARE_D1_ID` is set), and deploys on pushes to `main` touching `cloudflare/`, `packages/core/`, or `ui/`.
+Connect `pallattu/pallattu-flags` in **Cloudflare Dashboard -> Workers & Pages -> `pallattu-flags` -> Settings -> Builds** so pushes to `main` build and deploy automatically without storing any Cloudflare API token in GitHub:
 
-Configure these GitHub repository settings once:
-
-- **Secrets:**
-  - `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit, D1 Edit, and optional Zone Routes Edit for custom domains)
-  - `CLOUDFLARE_ACCOUNT_ID`
-- **Variables (optional, passed to `cloudflare/cloudflare.config.ts`):**
+- **Production branch:** `main`
+- **Build command:** `npm run build`
+- **Deploy command:** `cd cloudflare && ../node_modules/.bin/cf deploy --prebuilt`
+- **Root directory:** `/`
+- **Build-time environment variables:**
   - `CLOUDFLARE_D1_ID`
   - `CLOUDFLARE_KV_ID`
   - `CLOUDFLARE_WORKER_DOMAIN` (for example `flags-api.pallattu.dev`)
@@ -62,7 +61,7 @@ Configure these GitHub repository settings once:
   - `CF_ACCESS_ADMIN_EMAILS`
   - `CF_ACCESS_EDITOR_EMAILS`
 
-If `CLOUDFLARE_API_TOKEN` is not set, the workflow still runs the build and dry-run check and skips the live deploy cleanly.
+GitHub Actions (`.github/workflows/ci.yml`) continues to run tests and checks on pushes and pull requests.
 
 ### 5. Manual Deploy (Optional Fallback)
 
