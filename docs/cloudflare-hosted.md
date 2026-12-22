@@ -42,7 +42,29 @@ npx wrangler secret put ADMIN_TOKEN --name pallattu-flags
 
 (Or pass `--secrets-file secrets.json` to `npx cf deploy`.)
 
-### 4. Deploy the Worker and Admin Console
+### 4. Automatic Deploy via GitHub Actions (Recommended)
+
+The workflow in `.github/workflows/deploy-cloudflare.yml` builds `@pallattu/flags-cloudflare`, runs a dry-run check, applies D1 migrations (when `CLOUDFLARE_D1_ID` is set), and deploys on pushes to `main` touching `cloudflare/`, `packages/core/`, or `ui/`.
+
+Configure these GitHub repository settings once:
+
+- **Secrets:**
+  - `CLOUDFLARE_API_TOKEN` (Workers Scripts Edit, D1 Edit, and optional Zone Routes Edit for custom domains)
+  - `CLOUDFLARE_ACCOUNT_ID`
+- **Variables (optional, passed to `cloudflare/cloudflare.config.ts`):**
+  - `CLOUDFLARE_D1_ID`
+  - `CLOUDFLARE_KV_ID`
+  - `CLOUDFLARE_WORKER_DOMAIN` (for example `flags-api.pallattu.dev`)
+  - `CORS_ORIGINS`
+  - `CF_ACCESS_TEAM_DOMAIN`
+  - `CF_ACCESS_AUD`
+  - `CF_ACCESS_DEFAULT_ROLE`
+  - `CF_ACCESS_ADMIN_EMAILS`
+  - `CF_ACCESS_EDITOR_EMAILS`
+
+If `CLOUDFLARE_API_TOKEN` is not set, the workflow still runs the build and dry-run check and skips the live deploy cleanly.
+
+### 5. Manual Deploy (Optional Fallback)
 
 ```sh
 npm run build -w @pallattu/flags-cloudflare
@@ -51,7 +73,7 @@ cd cloudflare && CLOUDFLARE_D1_ID=<DATABASE_UUID> CLOUDFLARE_WORKER_DOMAIN=flags
 
 > **Note:** Use a first-level subdomain like `flags-api.pallattu.dev` (not `api.flags.pallattu.dev`) so Cloudflare's free Universal SSL `*.pallattu.dev` certificate covers it automatically.
 
-### 5. Attach a Custom Domain & Protect with Cloudflare Access
+### 6. Attach a Custom Domain & Protect with Cloudflare Access
 
 1. Either set `CLOUDFLARE_WORKER_DOMAIN=flags-api.pallattu.dev` during `cf deploy`, or in the Cloudflare dashboard open **Workers & Pages -> pallattu-flags -> Settings -> Domains & Routes** and add `flags-api.pallattu.dev`.
 2. In **Cloudflare Zero Trust -> Access -> Applications**, create a self-hosted application for `flags-api.pallattu.dev` covering `/` and `/api/v1/admin/*` with your login policy, and add a Bypass rule for `/api/v1/sync/*` and `/ofrep/v1/*`.
