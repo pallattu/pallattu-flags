@@ -7,6 +7,7 @@ import {
 } from "@pallattu/flags";
 import { generateJava, generateTypeScript } from "@pallattu/flags-codegen";
 import { DOC_GUIDES } from "./docs-content.js";
+import { renderHighlightedCode } from "./highlight.js";
 
 function createInitialDemoDoc(): FlagsDocument {
   return {
@@ -139,7 +140,37 @@ let currentContext: EvaluationContext = { ...CONTEXT_PRESETS[0].context };
 let wireView: "ofrep" | "sync" = "ofrep";
 let codegenLang: "ts" | "java" = "ts";
 let activeDocId = DOC_GUIDES[0].id;
+let activePresetLabel = CONTEXT_PRESETS[0].label;
+let prevEvalValues = new Map<string, string>();
 let revCounter = 1;
+let switchTabFn: ((tabId: string, focusTab?: boolean, updateHash?: boolean) => void) | null = null;
+let renderDocGuideFn: ((id: string, updateHash?: boolean) => void) | null = null;
+
+const TAB_TO_HASH: Record<string, string> = {
+  "tab-overview": "overview",
+  "tab-playground": "playground",
+  "tab-bucketing": "bucketing",
+  "tab-codegen": "codegen",
+  "tab-docs": "docs",
+};
+
+const HASH_TO_TAB: Record<string, string> = {
+  overview: "tab-overview",
+  playground: "tab-playground",
+  bucketing: "tab-bucketing",
+  codegen: "tab-codegen",
+  docs: "tab-docs",
+};
+
+function copyToClipboard(text: string, btn: HTMLElement | null, idleLabel: string): void {
+  if (!btn) return;
+  void navigator.clipboard?.writeText(text).then(() => {
+    btn.textContent = "Copied";
+    setTimeout(() => {
+      btn.textContent = idleLabel;
+    }, 1500);
+  });
+}
 
 function bumpRevision(): void {
   revCounter += 1;
@@ -205,7 +236,7 @@ function setupTabs(): void {
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
   const panels = Array.from(document.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
 
-  const activateTab = (tabId: string, focusTab = false) => {
+  const activateTab = (tabId: string, focusTab = false, updateHash = true) => {
     let matchedTab: HTMLButtonElement | undefined;
     for (const t of tabs) {
       const active = t.id === tabId;
@@ -226,7 +257,15 @@ function setupTabs(): void {
       matchedTab.scrollIntoView({ block: "nearest", inline: "nearest" });
       if (focusTab) matchedTab.focus();
     }
+    if (updateHash) {
+      const route = TAB_TO_HASH[tabId] ?? "overview";
+      const nextHash = route === "docs" ? `#docs/${activeDocId}` : `#${route}`;
+      if (window.location.hash !== nextHash) {
+        window.history.pushState(null, "", nextHash);
+      }
+    }
   };
+  switchTabFn = activateTab;
 
   tabs.forEach((tab, idx) => {
     tab.tabIndex = tab.getAttribute("aria-selected") === "true" ? 0 : -1;
@@ -254,6 +293,18 @@ function setupTabs(): void {
       window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
     });
   }
+}
+
+function applyRouteFromHash(): void {
+  const raw = window.location.hash.replace(/^#/, "").trim();
+  if (!raw) return;
+  const [section, sub] = raw.split("/");
+  const tabId = HASH_TO_TAB[section];
+  if (!tabId) return;
+  if (section === "docs" && sub && DOC_GUIDES.some((g) => g.id === sub)) {
+    renderDocGuideFn?.(sub, false);
+  }
+  switchTabFn?.(tabId, false, false);
 }
 
 const OVERVIEW_VISITORS: Array<{
@@ -392,10 +443,11 @@ function setupOverview(): void {
     }
 
     if (codeBox) {
-      codeBox.textContent = `const user = { targetingKey: "${visitor.context.targetingKey}", email: "${visitor.context.email}" };
+      const snippet = `const user = { targetingKey: "${visitor.context.targetingKey}", email: "${visitor.context.email}" };
 const showExpress = flags.getBooleanValue("new-checkout", false, user);
 // Evaluated live right now -> ${String(details.value)} (${details.reason})
 return showExpress ? renderExpressCheckout() : renderClassicCheckout();`;
+      renderHighlightedCode(codeBox, snippet, "ts");
     }
   };
 
@@ -420,28 +472,31 @@ return showExpress ? renderExpressCheckout() : renderClassicCheckout();`;
 
   const dockerCopyBtn = document.getElementById("overview-copy-docker-btn");
   const dockerCode = document.getElementById("overview-docker-code");
+  if (dockerCode) {
+    renderHighlightedCode(dockerCode, dockerCode.textContent ?? "", "sh");
+  }
   dockerCopyBtn?.addEventListener("click", () => {
-    const text = dockerCode?.textContent ?? "";
-    void navigator.clipboard?.writeText(text).then(() => {
-      dockerCopyBtn.textContent = "Copied";
-      setTimeout(() => {
-        dockerCopyBtn.textContent = "Copy Command";
-      }, 1500);
-    });
+    copyToClipboard(dockerCode?.textContent ?? "", dockerCopyBtn, "Copy Command");
   });
 
   const jsBtn = document.getElementById("overview-lang-js");
   const javaBtn = document.getElementById("overview-lang-java");
+  const langCopyBtn = document.getElementById("overview-copy-lang-btn");
   const langCode = document.getElementById("overview-lang-code");
 
   const renderQuickstartLang = (lang: "js" | "java") => {
-    if (langCode) langCode.textContent = QUICKSTART_SNIPPETS[lang];
+    if (langCode) {
+      renderHighlightedCode(langCode, QUICKSTART_SNIPPETS[lang], lang === "js" ? "ts" : "java");
+    }
     jsBtn?.classList.toggle("primary", lang === "js");
     javaBtn?.classList.toggle("primary", lang === "java");
   };
 
   jsBtn?.addEventListener("click", () => renderQuickstartLang("js"));
   javaBtn?.addEventListener("click", () => renderQuickstartLang("java"));
+  langCopyBtn?.addEventListener("click", () => {
+    copyToClipboard(langCode?.textContent ?? "", langCopyBtn, "Copy Code");
+  });
   renderQuickstartLang("js");
 }
 
@@ -468,6 +523,13 @@ function renderFlagControls(): void {
     });
     top.append(title, stateBtn);
     card.append(top);
+
+    if (flag.prerequisites && flag.prerequisites.length > 0) {
+      const reqText = flag.prerequisites
+        .map((p) => `${p.flagKey} = ${p.variant}`)
+        .join(", ");
+      card.append(el("span", `Requires: ${reqText}`, "prereq-pill"));
+    }
 
     const rolloutRule = flag.rules?.find((r) => r.rollout);
     if (rolloutRule?.rollout) {
@@ -512,8 +574,15 @@ function renderPlaygroundResults(): void {
 
   const tbody = document.getElementById("playground-results-tbody");
   if (tbody) {
+    const nextMap = new Map<string, string>();
     const rows = Object.values(results).map((d) => {
+      const serialized = `${JSON.stringify(d.value)}|${d.variant ?? ""}|${d.reason}`;
+      nextMap.set(d.flagKey, serialized);
+      const changed = prevEvalValues.size > 0 && prevEvalValues.get(d.flagKey) !== serialized;
       const tr = document.createElement("tr");
+      if (changed) {
+        tr.className = "row-changed";
+      }
       tr.append(
         el("th", d.flagKey),
         el("td", JSON.stringify(d.value)),
@@ -522,6 +591,7 @@ function renderPlaygroundResults(): void {
       );
       return tr;
     });
+    prevEvalValues = nextMap;
     tbody.replaceChildren(...rows);
   }
 
@@ -540,11 +610,11 @@ function renderPlaygroundResults(): void {
           ...(d.flagMetadata ? { metadata: d.flagMetadata } : {}),
         })),
       };
-      wirePre.textContent = JSON.stringify(ofrepPayload, null, 2);
+      renderHighlightedCode(wirePre, JSON.stringify(ofrepPayload, null, 2), "json");
     } else {
       note.textContent =
         "Backend services (Spring Boot / Node.js) receive the full FlagsDocument v1 via GET /api/v1/sync/flags and evaluate in memory.";
-      wirePre.textContent = JSON.stringify(demoDoc, null, 2);
+      renderHighlightedCode(wirePre, JSON.stringify(demoDoc, null, 2), "json");
     }
   }
 }
@@ -560,6 +630,8 @@ function setupPlayground(): void {
       try {
         const parsed = JSON.parse(ctxTextarea.value) as EvaluationContext;
         currentContext = parsed;
+        activePresetLabel = "";
+        updatePresetButtons();
         if (ctxError) ctxError.textContent = "";
         renderPlaygroundResults();
       } catch (err) {
@@ -570,16 +642,29 @@ function setupPlayground(): void {
     });
   }
 
+  const updatePresetButtons = () => {
+    if (!presetsEl) return;
+    for (const btn of presetsEl.querySelectorAll<HTMLButtonElement>("button")) {
+      btn.classList.toggle("primary", btn.textContent === activePresetLabel);
+    }
+  };
+
   if (presetsEl) {
     const buttons = CONTEXT_PRESETS.map((preset) => {
-      const btn = el("button", preset.label, "btn small");
+      const btn = el(
+        "button",
+        preset.label,
+        preset.label === activePresetLabel ? "btn small primary" : "btn small"
+      );
       btn.type = "button";
       btn.addEventListener("click", () => {
+        activePresetLabel = preset.label;
         currentContext = { ...preset.context };
         if (ctxTextarea) {
           ctxTextarea.value = JSON.stringify(currentContext, null, 2);
         }
         if (ctxError) ctxError.textContent = "";
+        updatePresetButtons();
         renderPlaygroundResults();
       });
       return btn;
@@ -589,6 +674,7 @@ function setupPlayground(): void {
 
   const ofrepBtn = document.getElementById("view-ofrep-btn");
   const syncBtn = document.getElementById("view-sync-btn");
+  const wireCopyBtn = document.getElementById("playground-copy-wire-btn");
   ofrepBtn?.addEventListener("click", () => {
     wireView = "ofrep";
     ofrepBtn.classList.add("primary");
@@ -601,12 +687,21 @@ function setupPlayground(): void {
     ofrepBtn?.classList.remove("primary");
     renderPlaygroundResults();
   });
+  wireCopyBtn?.addEventListener("click", () => {
+    copyToClipboard(
+      document.getElementById("playground-wire-json")?.textContent ?? "",
+      wireCopyBtn,
+      "Copy JSON"
+    );
+  });
 
   document.getElementById("reset-demo-btn")?.addEventListener("click", () => {
     demoDoc = createInitialDemoDoc();
+    activePresetLabel = CONTEXT_PRESETS[0].label;
     currentContext = { ...CONTEXT_PRESETS[0].context };
     if (ctxTextarea) ctxTextarea.value = JSON.stringify(currentContext, null, 2);
     if (ctxError) ctxError.textContent = "";
+    updatePresetButtons();
     renderFlagControls();
     renderPlaygroundResults();
     renderCodegen();
@@ -637,16 +732,20 @@ function setupBucketingSimulator(): void {
     const matched = bucket < cutoff;
 
     const metrics = [
-      { label: "Hash Input", val: `${salt}:${key}` },
-      { label: "MurmurHash3 Hex", val: `0x${digest.toString(16).padStart(8, "0")}` },
-      { label: "Bucket (0..99999)", val: String(bucket) },
-      { label: `In ${pct}% Rollout?`, val: matched ? "YES (SPLIT)" : "NO (FALLBACK)" },
+      { label: "Hash Input", val: `${salt}:${key}`, cls: "val" },
+      { label: "MurmurHash3 Hex", val: `0x${digest.toString(16).padStart(8, "0")}`, cls: "val" },
+      { label: "Bucket (0..99999)", val: String(bucket), cls: "val" },
+      {
+        label: `In ${pct}% Rollout?`,
+        val: matched ? "YES (SPLIT)" : "NO (FALLBACK)",
+        cls: matched ? "val is-success" : "val is-muted",
+      },
     ];
 
     out.replaceChildren(
       ...metrics.map((m) => {
         const box = el("div", undefined, "metric-box");
-        box.append(el("span", m.label, "label"), el("span", m.val, "val"));
+        box.append(el("span", m.label, "label"), el("span", m.val, m.cls));
         return box;
       })
     );
@@ -667,11 +766,11 @@ function setupBucketingSimulator(): void {
     const hitPct = ((hits / total) * 100).toFixed(2);
     const missPct = (((total - hits) / total) * 100).toFixed(2);
 
-    const makeBar = (title: string, widthPct: string) => {
+    const makeBar = (title: string, widthPct: string, isControl = false) => {
       const wrap = el("div");
       wrap.append(el("div", title));
       const track = el("div", undefined, "bar-track");
-      const fill = el("div", undefined, "bar-fill");
+      const fill = el("div", undefined, isControl ? "bar-fill is-control" : "bar-fill");
       fill.style.width = widthPct;
       track.append(fill);
       wrap.append(track);
@@ -679,8 +778,8 @@ function setupBucketingSimulator(): void {
     };
 
     mcOut.replaceChildren(
-      makeBar(`Treatment (${hits} / ${total} = ${hitPct}%)`, `${hitPct}%`),
-      makeBar(`Control / Default (${total - hits} / ${total} = ${missPct}%)`, `${missPct}%`)
+      makeBar(`Treatment (${hits} / ${total} = ${hitPct}%)`, `${hitPct}%`, false),
+      makeBar(`Control / Default (${total - hits} / ${total} = ${missPct}%)`, `${missPct}%`, true)
     );
   };
 
@@ -699,13 +798,14 @@ function setupBucketingSimulator(): void {
 function renderCodegen(): void {
   const output = document.getElementById("codegen-output");
   if (!output) return;
-  output.textContent =
+  const code =
     codegenLang === "ts"
       ? generateTypeScript(demoDoc)
       : generateJava(demoDoc, {
           packageName: "com.example.flags",
           className: "AppFlags",
         });
+  renderHighlightedCode(output, code, codegenLang);
 }
 
 function setupCodegen(): void {
@@ -747,7 +847,7 @@ function setupDocs(): void {
   const notesEl = document.getElementById("doc-notes");
   const copyBtn = document.getElementById("doc-copy-btn");
 
-  const renderGuide = (id: string) => {
+  const renderGuide = (id: string, updateHash = true) => {
     activeDocId = id;
     const guide = DOC_GUIDES.find((g) => g.id === id) ?? DOC_GUIDES[0];
 
@@ -773,25 +873,34 @@ function setupDocs(): void {
         ...guide.highlights.map((h) => el("span", h, "pill"))
       );
     }
-    if (codeEl) codeEl.textContent = guide.code;
+    if (codeEl) {
+      const lang =
+        guide.id === "spring-boot" || guide.id === "java-core"
+          ? "java"
+          : guide.id === "self-hosting" || guide.id === "cloudflare-hosted" || guide.id === "governance"
+            ? "sh"
+            : "ts";
+      renderHighlightedCode(codeEl, guide.code, lang);
+    }
     if (notesEl) {
       notesEl.replaceChildren(
         ...guide.notes.map((n) => el("div", `• ${n}`))
       );
     }
+    if (updateHash) {
+      const nextHash = `#docs/${guide.id}`;
+      if (window.location.hash !== nextHash) {
+        window.history.pushState(null, "", nextHash);
+      }
+    }
   };
+  renderDocGuideFn = renderGuide;
 
   copyBtn?.addEventListener("click", () => {
-    const text = codeEl?.textContent ?? "";
-    void navigator.clipboard?.writeText(text).then(() => {
-      copyBtn.textContent = "Copied";
-      setTimeout(() => {
-        copyBtn.textContent = "Copy Snippet";
-      }, 1500);
-    });
+    copyToClipboard(codeEl?.textContent ?? "", copyBtn, "Copy Snippet");
   });
 
-  renderGuide(activeDocId);
+  renderGuide(activeDocId, false);
 }
 
 setupThemeToggle();
@@ -801,3 +910,5 @@ setupPlayground();
 setupBucketingSimulator();
 setupCodegen();
 setupDocs();
+applyRouteFromHash();
+window.addEventListener("hashchange", applyRouteFromHash);

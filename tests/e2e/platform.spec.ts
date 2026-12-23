@@ -289,5 +289,12 @@ test.describe("Pallattu Flags Platform E2E", () => {
     await page.click("#theme-toggle");
     const afterScheme = await metaScheme.getAttribute("content");
     expect(afterScheme).not.toBe(beforeScheme);
+
+    // Hash-based deep linking to SDK guide & copy buttons
+    await expect(page.locator("#overview-copy-lang-btn")).toBeAttached();
+    await expect(page.locator("#playground-copy-wire-btn")).toBeAttached();
+    await page.goto(`${demoUrl}#docs/react`);
+    await expect(page.locator("#panel-docs")).toBeVisible();
+    await expect(page.locator("#doc-title")).toContainText("React");
   });
 });

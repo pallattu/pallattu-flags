@@ -434,6 +434,71 @@ tbody th {
   background: var(--accent);
 }
 
+.bar-fill.is-control {
+  background: var(--muted);
+}
+
+.metric-box .val.is-success {
+  color: var(--success);
+}
+
+.metric-box .val.is-muted {
+  color: var(--muted);
+}
+
+.prereq-pill {
+  font-size: 0.74rem;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  padding: 0.08rem 0.5rem;
+  display: inline-block;
+  width: fit-content;
+}
+
+.tok-kw {
+  color: light-dark(#1d4ed8, #93c5fd);
+  font-weight: 600;
+}
+
+.tok-str {
+  color: light-dark(#15803d, #86efac);
+}
+
+.tok-com {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.tok-num {
+  color: light-dark(#b45309, #fcd34d);
+}
+
+.tok-key {
+  color: light-dark(#0369a1, #7dd3fc);
+}
+
+.tok-bool {
+  color: light-dark(#7e22ce, #d8b4fe);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rowFlash {
+    from {
+      background: color-mix(in srgb, var(--accent) 22%, transparent);
+    }
+    to {
+      background: transparent;
+    }
+  }
+
+  tr.row-changed td,
+  tr.row-changed th {
+    animation: rowFlash 0.9s ease-out;
+  }
+}
+
 .docs-layout {
   display: grid;
   grid-template-columns: 240px 1fr;
