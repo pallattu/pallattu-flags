@@ -67,8 +67,8 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
   - Added visual prerequisite rows, flag archival toggles/filtering in the Admin Console, and `setOverride`/`clearOverride`/`applyUrlOverrides` in `@pallattu/flags-web`.
 - [x] **F26: Refresh Live Docs & Playground and Publish `v0.2.0` (`index.html`, `site/`, `CHANGELOG.md`)**
   - Updated live playground with cascading `express-checkout` prerequisites and new governance/telemetry docs, bumped all JS/Java packages to `0.2.0`, and tagged release `v0.2.0`.
-- [ ] **F27: Fix Landing Page Quickstart SDK Snippets (`site/main.ts`)**
-  - Update Node/TypeScript and Java/Spring quickstart snippets on Start Here to match the actual exported SDK classes and option names (`PallattuServerProvider` with `serverUrl`, and `PallattuOpenFeatureProvider` wrapping `PallattuFlagsClient`).
+- [x] **F27: Fix Landing Page Quickstart SDK Snippets (`site/main.ts`)**
+  - Updated Node/TypeScript quickstart to use `PallattuServerProvider` with `serverUrl` and Java/Spring quickstart to wrap `PallattuFlagsClient` with `PallattuOpenFeatureProvider`.
 - [ ] **F28: Admin Console Dialog Safety, Parameterized Confirmations & Production Guards (`ui/`)**
   - Prevent silent data loss by validating and saving inside form `submit` handlers before closing modals, parameterize `#confirm-dialog` titles/labels per action (Delete, Revoke, Rollback, Production Toggle), and highlight/guard production and protected environments.
 - [ ] **F29: Visual Change Request & Schedule Proposals, Inline Stale Badges & Lazy Tab Loading (`ui/`)**

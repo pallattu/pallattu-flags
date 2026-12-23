@@ -280,20 +280,21 @@ const OVERVIEW_VISITORS: Array<{
 
 const QUICKSTART_SNIPPETS: Record<"js" | "java", string> = {
   js: `import { OpenFeature } from "@openfeature/server-sdk";
-import { PallattuSyncProvider } from "@pallattu/flags-openfeature-server";
+import { PallattuServerProvider } from "@pallattu/flags-openfeature-server";
 
 await OpenFeature.setProviderAndWait(
-  new PallattuSyncProvider({ baseUrl: "http://localhost:8080", apiKey: "srv_..." })
+  new PallattuServerProvider({ serverUrl: "http://localhost:8080", apiKey: "srv_..." })
 );
 const client = OpenFeature.getClient();
 const showCheckout = await client.getBooleanValue("new-checkout", false, {
   targetingKey: user.id,
   email: user.email,
 });`,
-  java: `PallattuFlagsProvider provider = PallattuFlagsProvider.builder()
-    .baseUrl("http://localhost:8080")
+  java: `PallattuFlagsClient flagsClient = PallattuFlagsClient.builder()
+    .serverUrl("http://localhost:8080")
     .apiKey("srv_...")
     .build();
+PallattuOpenFeatureProvider provider = new PallattuOpenFeatureProvider(flagsClient, true);
 OpenFeatureAPI.getInstance().setProviderAndWait(provider);
 
 Client client = OpenFeatureAPI.getInstance().getClient();
