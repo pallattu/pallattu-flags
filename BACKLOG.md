@@ -79,7 +79,7 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
   - Added `OPERATOR_LABELS`, rule Move Up/Down reordering, stacked rollout split bar with Distribute Evenly and synchronized numeric inputs plus optional `salt`/`bucketBy`, dropdowns for prerequisites/boolean variants/`exists`, visual Segment condition builder synced with JSON, and `#schedule-at-local` datetime picker.
 - [x] **F32: Visual Polish, Semantic Badges, Switches, RBAC Affordances, Theme Toggle & Toasts (`ui/`)**
   - Added the `PF` brand mark and persistent light/dark theme toggle with FOUC prevention, interactive hover/active/disabled/focus-visible states and tabular numerals, semantic `.pill` badges, accessible flag toggle switches, relative `<time>` tooltips, expandable audit details, RBAC-disabled controls, and dismissible fixed toast notifications.
-- [ ] **F33: Admin Console Accessibility Parity (`ui/`)**
-  - Align Admin Console tabs to the ARIA `tablist`/`tab`/`tabpanel` pattern with arrow-key navigation, add `aria-label` to all dynamic builder inputs, add `data-label` attributes for universal responsive table cards, and fix dialog heading hierarchy.
+- [x] **F33: Admin Console Accessibility Parity (`ui/`)**
+  - Updated console tabs to `role="tablist"`/`tab`/`tabpanel` with arrow/Home/End keyboard navigation and bottom-border active indicator, added `aria-label` to all dynamic builder inputs/selects, added `data-label` to table cells for universal mobile card labels, and changed dialog headings to `<h2>`.
 - [ ] **F34: Docs & Interactive Playground Routing, Syntax Highlighting & Visual Clarity (`index.html`, `site/`)**
   - Add hash-based deep linking for tabs and SDK guides, lightweight zero-dependency syntax highlighting, missing Copy buttons, active preset/prerequisite indicators, row change highlights, and distinct rollout simulator bar colors.

@@ -44,11 +44,15 @@ describe("Admin Web Console (ui/)", () => {
     expect(html).toContain('id="confirm-dialog-btn"');
     expect(html).toContain('id="theme-toggle"');
     expect(html).toContain('id="toast-region"');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('role="tabpanel"');
     expect(html).toContain("<dialog ");
+    expect(html.match(/<h1\b/g)?.length).toBe(1);
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toContain("aria-modal");
     expect(css).toContain("color-scheme: light dark;");
     expect(css).toContain("overscroll-behavior: contain;");
+    expect(css).toContain("attr(data-label)");
     expect(existsSync(resolve(uiPublicDir, "js/app.js"))).toBe(true);
     expect(existsSync(resolve(uiPublicDir, "js/api.js"))).toBe(true);
     expect(existsSync(resolve(uiPublicDir, "js/builder.js"))).toBe(true);

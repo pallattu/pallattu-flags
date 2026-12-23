@@ -76,6 +76,12 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+function labeledTd(label: string, text?: string, className?: string): HTMLTableCellElement {
+  const td = el("td", text, className);
+  td.dataset.label = label;
+  return td;
+}
+
 function showToast(message: string, isError: boolean): void {
   const region = document.getElementById("toast-region");
   if (!region || !message) return;
@@ -377,7 +383,7 @@ function renderFlags(env: UiEnvironment): void {
       keyWrap.append(el("span", "ARCHIVED", "badge"));
     }
     keyCell.append(keyWrap);
-    const usageTd = el("td");
+    const usageTd = labeledTd("Usage");
     if (tel) {
       if (tel.stale) {
         usageTd.append(makePill("STALE", "warning"));
@@ -388,10 +394,10 @@ function renderFlags(env: UiEnvironment): void {
       usageTd.append(el("span", "No data", "usage-muted"));
     }
 
-    const typeTd = el("td");
+    const typeTd = labeledTd("Type");
     typeTd.append(makePill(flag.type, "muted"));
 
-    const stateTd = el("td");
+    const stateTd = labeledTd("State");
     const switchWrap = el("span", undefined, "state-switch-wrap");
     const switchInput = document.createElement("input");
     switchInput.type = "checkbox";
@@ -417,12 +423,12 @@ function renderFlags(env: UiEnvironment): void {
       keyCell,
       typeTd,
       stateTd,
-      el("td", `${flag.defaultVariant} (${JSON.stringify(flag.variants[flag.defaultVariant])})`),
-      el("td", String(flag.rules?.length ?? 0)),
+      labeledTd("Default Variant", `${flag.defaultVariant} (${JSON.stringify(flag.variants[flag.defaultVariant])})`),
+      labeledTd("Rules", String(flag.rules?.length ?? 0)),
       usageTd
     );
 
-    const actionsTd = el("td", undefined, "actions-cell");
+    const actionsTd = labeledTd("Actions", undefined, "actions-cell");
     const editBtn = el("button", "Edit", "btn small");
     editBtn.type = "button";
     editBtn.addEventListener("click", () => openFlagDialog(key, flag));
@@ -494,9 +500,9 @@ function renderSegments(env: UiEnvironment): void {
 
   for (const [key, seg] of Object.entries(env.document.segments ?? {})) {
     const tr = document.createElement("tr");
-    tr.append(el("th", key), el("td", `${seg.conditions.length} condition(s)`));
+    tr.append(el("th", key), labeledTd("Conditions", `${seg.conditions.length} condition(s)`));
 
-    const actionsTd = el("td", undefined, "actions-cell");
+    const actionsTd = labeledTd("Actions", undefined, "actions-cell");
     const editBtn = el("button", "Edit", "btn small");
     editBtn.type = "button";
     editBtn.addEventListener("click", () => openSegmentDialog(key, seg));
@@ -652,6 +658,7 @@ function renderVisualBuilder(): void {
       keyInput.type = "text";
       keyInput.value = row.key;
       keyInput.placeholder = "variant key";
+      keyInput.setAttribute("aria-label", `Variant ${idx + 1} key`);
       keyInput.addEventListener("input", () => {
         row.key = keyInput.value;
         syncVariantSelectors();
@@ -662,6 +669,7 @@ function renderVisualBuilder(): void {
       let valControl: HTMLElement;
       if (visualFlag.type === "boolean") {
         const valSel = document.createElement("select");
+        valSel.setAttribute("aria-label", `Variant ${idx + 1} value`);
         for (const optVal of ["true", "false"]) {
           const opt = document.createElement("option");
           opt.value = optVal;
@@ -680,6 +688,7 @@ function renderVisualBuilder(): void {
         valInput.type = "text";
         valInput.value = row.rawValue;
         valInput.placeholder = visualFlag.type === "object" ? '{"key":"value"}' : "value";
+        valInput.setAttribute("aria-label", `Variant ${idx + 1} value`);
         valInput.addEventListener("input", () => {
           row.rawValue = valInput.value;
           syncJsonPreview();
@@ -717,6 +726,7 @@ function renderVisualPrerequisites(): void {
   const rows = visualFlag.prerequisites.map((prereq, idx) => {
     const div = el("div", undefined, "builder-row");
     const flagSel = document.createElement("select");
+    flagSel.setAttribute("aria-label", `Prerequisite ${idx + 1} flag key`);
     const flagOptions = [...availableFlagKeys];
     if (prereq.flagKey && !flagOptions.includes(prereq.flagKey)) {
       flagOptions.unshift(prereq.flagKey);
@@ -740,6 +750,7 @@ function renderVisualPrerequisites(): void {
     flagSel.value = prereq.flagKey;
 
     const varSel = document.createElement("select");
+    varSel.setAttribute("aria-label", `Prerequisite ${idx + 1} required variant`);
     const populateVariants = (fk: string) => {
       const targetDef = envFlags[fk];
       const vKeys = targetDef ? Object.keys(targetDef.variants) : [];
@@ -799,10 +810,12 @@ function renderVisualPrerequisites(): void {
 
 function renderConditionValueControl(
   cond: VisualConditionRow,
-  onChange: () => void
+  onChange: () => void,
+  labelPrefix = "Condition"
 ): HTMLElement {
   if (cond.operator === "exists") {
     const sel = document.createElement("select");
+    sel.setAttribute("aria-label", `${labelPrefix} value`);
     for (const val of ["true", "false"]) {
       const opt = document.createElement("option");
       opt.value = val;
@@ -820,6 +833,7 @@ function renderConditionValueControl(
   const valInput = document.createElement("input");
   valInput.type = "text";
   valInput.value = cond.rawValue;
+  valInput.setAttribute("aria-label", `${labelPrefix} value`);
   valInput.placeholder =
     cond.operator === "in" || cond.operator === "notIn" ? "a, b, c" : "value";
   valInput.addEventListener("input", () => {
@@ -855,12 +869,14 @@ function renderSegmentConditionsBuilder(): void {
     attrInput.type = "text";
     attrInput.value = cond.attribute;
     attrInput.placeholder = "attribute (e.g. plan)";
+    attrInput.setAttribute("aria-label", `Segment condition ${idx + 1} attribute`);
     attrInput.addEventListener("input", () => {
       cond.attribute = attrInput.value;
       syncSegmentJsonFromBuilder();
     });
 
     const opSel = document.createElement("select");
+    opSel.setAttribute("aria-label", `Segment condition ${idx + 1} operator`);
     for (const op of ALL_OPERATORS) {
       const opt = document.createElement("option");
       opt.value = op;
@@ -874,7 +890,7 @@ function renderSegmentConditionsBuilder(): void {
       syncSegmentJsonFromBuilder();
     });
 
-    const valControl = renderConditionValueControl(cond, syncSegmentJsonFromBuilder);
+    const valControl = renderConditionValueControl(cond, syncSegmentJsonFromBuilder, `Segment condition ${idx + 1}`);
 
     const remBtn = el("button", "x", "btn small danger");
     remBtn.type = "button";
@@ -902,6 +918,7 @@ function renderVisualRules(): void {
 
     const topRow = el("div", undefined, "builder-header");
     const modeSelect = document.createElement("select");
+    modeSelect.setAttribute("aria-label", `Rule ${ruleIdx + 1} serving mode`);
     const optVar = document.createElement("option");
     optVar.value = "variant";
     optVar.textContent = "Fixed Variant";
@@ -997,12 +1014,14 @@ function renderVisualRules(): void {
       attrInput.type = "text";
       attrInput.value = cond.attribute;
       attrInput.placeholder = "attribute (e.g. user.plan)";
+      attrInput.setAttribute("aria-label", `Rule ${ruleIdx + 1} condition ${condIdx + 1} attribute`);
       attrInput.addEventListener("input", () => {
         cond.attribute = attrInput.value;
         syncJsonPreview();
       });
 
       const opSel = document.createElement("select");
+      opSel.setAttribute("aria-label", `Rule ${ruleIdx + 1} condition ${condIdx + 1} operator`);
       for (const op of ALL_OPERATORS) {
         const opt = document.createElement("option");
         opt.value = op;
@@ -1016,7 +1035,7 @@ function renderVisualRules(): void {
         syncJsonPreview();
       });
 
-      const valControl = renderConditionValueControl(cond, syncJsonPreview);
+      const valControl = renderConditionValueControl(cond, syncJsonPreview, `Rule ${ruleIdx + 1} condition ${condIdx + 1}`);
 
       const remCondBtn = el("button", "x", "btn small danger");
       remCondBtn.type = "button";
@@ -1033,6 +1052,7 @@ function renderVisualRules(): void {
     if (rule.mode === "variant") {
       const varRow = el("div", undefined, "builder-row");
       const targetSel = document.createElement("select");
+      targetSel.setAttribute("aria-label", `Rule ${ruleIdx + 1} served variant`);
       for (const vk of variantKeys) {
         const opt = document.createElement("option");
         opt.value = vk;
@@ -1100,6 +1120,7 @@ function renderVisualRules(): void {
         slider.max = "100";
         slider.step = "0.5";
         slider.value = String(alloc.percent);
+        slider.setAttribute("aria-label", `Rule ${ruleIdx + 1} ${alloc.variant} rollout slider`);
 
         const numInput = document.createElement("input");
         numInput.type = "number";
@@ -1107,6 +1128,7 @@ function renderVisualRules(): void {
         numInput.max = "100";
         numInput.step = "0.5";
         numInput.value = String(alloc.percent);
+        numInput.setAttribute("aria-label", `Rule ${ruleIdx + 1} ${alloc.variant} rollout percentage`);
 
         const syncVal = (val: number) => {
           const clamped = Number.isFinite(val) ? Math.max(0, Math.min(100, val)) : 0;
@@ -1326,17 +1348,17 @@ async function loadKeysTab(): Promise<void> {
   if (keysBody) {
     const rows = keys.map((k) => {
       const tr = document.createElement("tr");
-      const statusTd = el("td");
+      const statusTd = labeledTd("Status");
       statusTd.append(makePill(k.revokedAt ? "Revoked" : "Active", k.revokedAt ? "danger" : "success"));
-      const typeTd = el("td");
+      const typeTd = labeledTd("Type");
       typeTd.append(makePill(k.type, k.type === "server" ? "info" : "muted"));
       tr.append(
         el("th", k.name),
         typeTd,
-        el("td", `${k.prefix}...`),
+        labeledTd("Prefix", `${k.prefix}...`),
         statusTd
       );
-      const td = el("td", undefined, "actions-cell");
+      const td = labeledTd("Actions", undefined, "actions-cell");
       if (!k.revokedAt) {
         const revokeBtn = el("button", "Revoke", "btn small danger");
         revokeBtn.type = "button";
@@ -1374,9 +1396,9 @@ async function loadAuditTab(): Promise<void> {
   if (auditBody) {
     const rows = audit.map((entry) => {
       const tr = document.createElement("tr");
-      const tsTd = el("td");
+      const tsTd = labeledTd("Timestamp");
       tsTd.append(formatRelativeTime(entry.createdAt));
-      const detailTd = el("td");
+      const detailTd = labeledTd("Details");
       const detailKeys = Object.keys(entry.details ?? {});
       if (detailKeys.length === 0) {
         detailTd.append(el("span", "-", "usage-muted"));
@@ -1390,9 +1412,9 @@ async function loadAuditTab(): Promise<void> {
       }
       tr.append(
         tsTd,
-        el("td", entry.actor),
-        el("td", entry.action),
-        el("td", entry.target),
+        labeledTd("Actor", entry.actor),
+        labeledTd("Action", entry.action),
+        labeledTd("Target", entry.target),
         detailTd
       );
       return tr;
@@ -1479,7 +1501,7 @@ async function loadGovernance(): Promise<void> {
     const rows = crs.map((cr) => {
       const tr = document.createElement("tr");
       const diffText = `+${cr.diff.addedFlags.length} ~${cr.diff.modifiedFlags.length} -${cr.diff.removedFlags.length} flags`;
-      const statusTd = el("td");
+      const statusTd = labeledTd("Status");
       statusTd.append(
         makePill(
           cr.status,
@@ -1488,11 +1510,11 @@ async function loadGovernance(): Promise<void> {
       );
       tr.append(
         el("th", cr.title),
-        el("td", diffText),
+        labeledTd("Diff", diffText),
         statusTd,
-        el("td", cr.createdBy)
+        labeledTd("Author", cr.createdBy)
       );
-      const td = el("td", undefined, "actions-cell");
+      const td = labeledTd("Actions", undefined, "actions-cell");
       if (cr.status === "open") {
         const approveBtn = el("button", "Approve", "btn small primary");
         approveBtn.type = "button";
@@ -1540,14 +1562,14 @@ async function loadGovernance(): Promise<void> {
     const rows = revisions.map((rev) => {
       const tr = document.createElement("tr");
       const isCurrent = currentEnv?.revision === rev.revision;
-      const tsTd = el("td");
+      const tsTd = labeledTd("Timestamp");
       tsTd.append(formatRelativeTime(rev.createdAt));
       tr.append(
         el("th", isCurrent ? `${rev.revision} (current)` : rev.revision),
-        el("td", rev.actor),
+        labeledTd("Actor", rev.actor),
         tsTd
       );
-      const td = el("td", undefined, "actions-cell");
+      const td = labeledTd("Actions", undefined, "actions-cell");
       if (!isCurrent) {
         const rbBtn = el("button", "Rollback", "btn small");
         rbBtn.type = "button";
@@ -1582,14 +1604,14 @@ async function loadGovernance(): Promise<void> {
   if (telBody) {
     const rows = telemetry.map((item) => {
       const tr = document.createElement("tr");
-      const lastTd = el("td");
+      const lastTd = labeledTd("Last Evaluated");
       lastTd.append(formatRelativeTime(item.lastEvaluatedAt));
-      const statusTd = el("td");
+      const statusTd = labeledTd("Status");
       statusTd.append(makePill(item.stale ? "STALE" : "ACTIVE", item.stale ? "warning" : "success"));
       tr.append(
         el("th", item.flagKey),
-        el("td", String(item.totalEvaluations)),
-        el("td", JSON.stringify(item.variants)),
+        labeledTd("Evaluations", String(item.totalEvaluations)),
+        labeledTd("Variants", JSON.stringify(item.variants)),
         lastTd,
         statusTd
       );
@@ -1605,9 +1627,9 @@ async function loadGovernance(): Promise<void> {
   if (schedBody) {
     const rows = schedules.map((s) => {
       const tr = document.createElement("tr");
-      const atTd = el("td");
+      const atTd = labeledTd("Execute At");
       atTd.append(formatRelativeTime(s.executeAt));
-      const statusTd = el("td");
+      const statusTd = labeledTd("Status");
       statusTd.append(
         makePill(
           s.status,
@@ -1624,9 +1646,9 @@ async function loadGovernance(): Promise<void> {
         el("th", s.title),
         atTd,
         statusTd,
-        el("td", s.createdBy)
+        labeledTd("Author", s.createdBy)
       );
-      const td = el("td", undefined, "actions-cell");
+      const td = labeledTd("Actions", undefined, "actions-cell");
       if (s.status === "pending") {
         const cancelBtn = el("button", "Cancel", "btn small danger");
         cancelBtn.type = "button";
@@ -1658,10 +1680,10 @@ async function loadGovernance(): Promise<void> {
       const tr = document.createElement("tr");
       tr.append(
         el("th", wh.name),
-        el("td", wh.url),
-        el("td", wh.events.join(", "))
+        labeledTd("URL", wh.url),
+        labeledTd("Events", wh.events.join(", "))
       );
-      const td = el("td", undefined, "actions-cell");
+      const td = labeledTd("Actions", undefined, "actions-cell");
       const testBtn = el("button", "Test", "btn small");
       testBtn.type = "button";
       testBtn.addEventListener("click", () => {
@@ -1910,21 +1932,36 @@ function wireEvents(): void {
     void selectEnvironment(target.value);
   });
 
-  for (const tabBtn of document.querySelectorAll<HTMLButtonElement>(".tab-btn")) {
-    tabBtn.addEventListener("click", () => {
-      const tab = tabBtn.dataset.tab ?? "flags";
-      activeTab = tab;
-      for (const b of document.querySelectorAll<HTMLButtonElement>(".tab-btn")) {
-        const active = b.dataset.tab === tab;
-        b.classList.toggle("active", active);
-        b.setAttribute("aria-selected", String(active));
-      }
-      for (const panel of document.querySelectorAll<HTMLElement>(".panel")) {
-        panel.hidden = panel.id !== `panel-${tab}`;
-      }
-      void ensureTabLoaded(tab);
+  const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".tab-btn"));
+  const activateTab = (tabBtn: HTMLButtonElement, focus = false) => {
+    const tab = tabBtn.dataset.tab ?? "flags";
+    activeTab = tab;
+    for (const b of tabButtons) {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", String(active));
+      b.tabIndex = active ? 0 : -1;
+    }
+    for (const panel of document.querySelectorAll<HTMLElement>(".panel")) {
+      panel.hidden = panel.id !== `panel-${tab}`;
+    }
+    tabBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (focus) tabBtn.focus();
+    void ensureTabLoaded(tab);
+  };
+  tabButtons.forEach((tabBtn, idx) => {
+    tabBtn.addEventListener("click", () => activateTab(tabBtn));
+    tabBtn.addEventListener("keydown", (event) => {
+      let nextIdx = idx;
+      if (event.key === "ArrowRight") nextIdx = (idx + 1) % tabButtons.length;
+      else if (event.key === "ArrowLeft") nextIdx = (idx - 1 + tabButtons.length) % tabButtons.length;
+      else if (event.key === "Home") nextIdx = 0;
+      else if (event.key === "End") nextIdx = tabButtons.length - 1;
+      else return;
+      event.preventDefault();
+      activateTab(tabButtons[nextIdx], true);
     });
-  }
+  });
 
   document.getElementById("new-flag-btn")?.addEventListener("click", () => openFlagDialog());
   document.getElementById("new-segment-btn")?.addEventListener("click", () => openSegmentDialog());
@@ -2334,9 +2371,9 @@ function wireEvents(): void {
             const tr = document.createElement("tr");
             tr.append(
               el("th", r.flagKey),
-              el("td", JSON.stringify(r.value)),
-              el("td", r.variant ?? "-"),
-              el("td", r.reason)
+              labeledTd("Value", JSON.stringify(r.value)),
+              labeledTd("Variant", r.variant ?? "-"),
+              labeledTd("Reason", r.reason)
             );
             return tr;
           });
