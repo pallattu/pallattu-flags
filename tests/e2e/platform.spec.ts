@@ -156,8 +156,20 @@ test.describe("Pallattu Flags Platform E2E", () => {
     parsedDoc.flags["e2e-rollout"].state = "DISABLED";
     await page.fill("#doc-json-editor", JSON.stringify(parsedDoc, null, 2));
 
+    // Verify Governance subpanels and lazy load
     await page.click('.tab-btn[data-tab="governance"]');
     await expect(page.locator("#revisions-tbody tr").first()).toBeVisible();
+
+    // Verify visual Change Request proposal flow from Flag Editor
+    await page.click('.tab-btn[data-tab="flags"]');
+    await page.locator("#flags-tbody tr", { hasText: "e2e-rollout" }).locator("button", { hasText: "Edit" }).click();
+    await expect(dialog).toBeVisible();
+    await page.click("#flag-propose-cr-btn");
+    await expect(page.locator("#proposal-dialog")).toBeVisible();
+    await expect(page.locator("#proposal-diff-summary")).toContainText("e2e-rollout");
+    await page.click('[data-dialog-cancel="proposal-dialog"]');
+    await page.click('[data-dialog-cancel="flag-dialog"]');
+    await page.click('.tab-btn[data-tab="governance"]');
 
     // Verify parameterized confirm dialog for Rollback
     const rollbackBtn = page.locator("#revisions-tbody button", { hasText: "Rollback" }).first();

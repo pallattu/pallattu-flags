@@ -3,7 +3,9 @@ import {
   type UiAuthConfig,
   type UiEnvironment,
   type UiFlagDefinition,
+  type UiFlagsDocument,
   type UiSegment,
+  type UiTelemetrySummary,
 } from "./api.js";
 import { derivePkceChallenge, generatePkceVerifier } from "./auth.js";
 import {
@@ -21,6 +23,35 @@ let editingSegmentKey: string | null = null;
 let visualFlag: VisualFlagState = deserializeVisualFlag();
 let pendingDelete: (() => Promise<void>) | null = null;
 let ssoAuthConfig: UiAuthConfig = { ssoEnabled: false };
+let activeTab = "flags";
+let loadedEnvRevisionKey = "";
+const loadedTabs = new Set<string>();
+let telemetryMap = new Map<string, UiTelemetrySummary>();
+let pendingProposal: { flagKey: string; proposedDoc: UiFlagsDocument } | null = null;
+
+async function withBusy<T>(
+  btn: HTMLButtonElement | null | undefined,
+  busyLabel: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  if (!btn) {
+    return fn();
+  }
+  const orig = btn.textContent ?? "";
+  btn.disabled = true;
+  btn.textContent = busyLabel;
+  try {
+    return await fn();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
+function invalidateTabCache(): void {
+  loadedTabs.clear();
+  loadedEnvRevisionKey = "";
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -122,12 +153,25 @@ function renderFlags(env: UiEnvironment): void {
     if (isArchived) {
       keyCell.append(" ", el("span", "ARCHIVED", "badge"));
     }
+    const tel = telemetryMap.get(key);
+    const usageTd = el("td");
+    if (tel) {
+      if (tel.stale) {
+        usageTd.append(el("span", "STALE", "badge env-protection-badge"));
+      } else {
+        usageTd.textContent = `${tel.totalEvaluations} eval(s)`;
+      }
+    } else {
+      usageTd.append(el("span", "No data", "usage-muted"));
+    }
+
     tr.append(
       keyCell,
       el("td", flag.type),
       el("td", flag.state),
       el("td", `${flag.defaultVariant} (${JSON.stringify(flag.variants[flag.defaultVariant])})`),
-      el("td", String(flag.rules?.length ?? 0))
+      el("td", String(flag.rules?.length ?? 0)),
+      usageTd
     );
 
     const actionsTd = el("td", undefined, "actions-cell");
@@ -600,9 +644,92 @@ function openFlagDialog(key?: string, existing?: UiFlagDefinition): void {
     archivedInput.checked = visualFlag.archived;
   }
 
+  const protectedNote = document.getElementById("flag-protected-note");
+  const proposeBtn = document.getElementById("flag-propose-cr-btn") as HTMLButtonElement | null;
+  const saveBtn = document.getElementById("flag-save-btn") as HTMLButtonElement | null;
+  const isProtected = Boolean(currentEnv?.requireApproval);
+  if (protectedNote) {
+    protectedNote.hidden = !isProtected;
+  }
+  if (proposeBtn && saveBtn) {
+    proposeBtn.classList.toggle("primary", isProtected);
+    saveBtn.classList.toggle("primary", !isProtected);
+  }
+
   renderVisualBuilder();
   setDialogError("flag-dialog-error", "");
   dialog.showModal();
+}
+
+function summarizeFlagDelta(
+  flagKey: string,
+  prev: UiFlagDefinition | undefined,
+  next: UiFlagDefinition
+): string {
+  if (!prev) {
+    return `+ Added flag "${flagKey}" (${next.type}, ${next.state}, default: ${next.defaultVariant}, rules: ${next.rules?.length ?? 0})`;
+  }
+  const lines: string[] = [`~ Modified flag "${flagKey}":`];
+  if (prev.state !== next.state) {
+    lines.push(`  state: ${prev.state} -> ${next.state}`);
+  }
+  if (prev.defaultVariant !== next.defaultVariant) {
+    lines.push(`  defaultVariant: ${prev.defaultVariant} -> ${next.defaultVariant}`);
+  }
+  const prevRules = prev.rules?.length ?? 0;
+  const nextRules = next.rules?.length ?? 0;
+  if (prevRules !== nextRules || JSON.stringify(prev.rules ?? []) !== JSON.stringify(next.rules ?? [])) {
+    lines.push(`  rules: ${prevRules} -> ${nextRules}`);
+  }
+  if (JSON.stringify(prev.variants) !== JSON.stringify(next.variants)) {
+    lines.push(`  variants updated (${Object.keys(next.variants).join(", ")})`);
+  }
+  if (lines.length === 1) {
+    lines.push("  metadata/prerequisites updated");
+  }
+  return lines.join("\n");
+}
+
+function openProposalDialogFromFlag(): void {
+  if (!currentEnv) return;
+  try {
+    const key = (document.getElementById("flag-key-input") as HTMLInputElement).value.trim();
+    const flagKey = editingFlagKey ?? key;
+    if (!flagKey) {
+      throw new Error("Flag key is required.");
+    }
+    const nextFlag = serializeVisualFlag(visualFlag);
+    const prevFlag = currentEnv.document.flags[flagKey];
+    const proposedDoc: UiFlagsDocument = {
+      ...currentEnv.document,
+      flags: {
+        ...currentEnv.document.flags,
+        [flagKey]: nextFlag,
+      },
+    };
+    pendingProposal = { flagKey, proposedDoc };
+
+    const diffEl = document.getElementById("proposal-diff-summary");
+    if (diffEl) {
+      diffEl.textContent = summarizeFlagDelta(flagKey, prevFlag, nextFlag);
+    }
+    const titleInput = document.getElementById("proposal-title-input") as HTMLInputElement | null;
+    if (titleInput) {
+      titleInput.value = `${prevFlag ? "Update" : "Add"} ${flagKey}`;
+    }
+    const modeSel = document.getElementById("proposal-mode-select") as HTMLSelectElement | null;
+    if (modeSel) {
+      modeSel.value = "cr";
+    }
+    const atGroup = document.getElementById("proposal-at-group");
+    if (atGroup) {
+      atGroup.hidden = true;
+    }
+    setDialogError("proposal-dialog-error", "");
+    (document.getElementById("proposal-dialog") as HTMLDialogElement | null)?.showModal();
+  } catch (err) {
+    setDialogError("flag-dialog-error", err instanceof Error ? err.message : String(err));
+  }
 }
 
 function openSegmentDialog(key?: string, existing?: UiSegment): void {
@@ -634,13 +761,21 @@ function currentAuditFilter(): { actor?: string; action?: string; target?: strin
   };
 }
 
-async function loadKeysAndAudit(): Promise<void> {
-  if (!currentEnv) return;
-  const [keys, audit] = await Promise.all([
-    api.listKeys(currentEnv.id),
-    api.listAudit(currentEnv.id, currentAuditFilter()),
-  ]);
+async function loadTelemetryCache(envId: string): Promise<void> {
+  try {
+    const telemetry = await api.getTelemetry(envId);
+    telemetryMap = new Map(telemetry.map((t) => [t.flagKey, t]));
+    if (currentEnv && currentEnv.id === envId) {
+      renderFlags(currentEnv);
+    }
+  } catch {
+    telemetryMap = new Map();
+  }
+}
 
+async function loadKeysTab(): Promise<void> {
+  if (!currentEnv) return;
+  const keys = await api.listKeys(currentEnv.id);
   const keysBody = document.getElementById("keys-tbody");
   if (keysBody) {
     const rows = keys.map((k) => {
@@ -665,7 +800,7 @@ async function loadKeysAndAudit(): Promise<void> {
             },
             async () => {
               await api.revokeKey(currentEnv!.id, k.id);
-              await loadKeysAndAudit();
+              await loadKeysTab();
               setStatus(`Revoked API key "${k.name}".`);
             }
           );
@@ -677,7 +812,11 @@ async function loadKeysAndAudit(): Promise<void> {
     });
     keysBody.replaceChildren(...rows);
   }
+}
 
+async function loadAuditTab(): Promise<void> {
+  if (!currentEnv) return;
+  const audit = await api.listAudit(currentEnv.id, currentAuditFilter());
   const auditBody = document.getElementById("audit-tbody");
   if (auditBody) {
     const rows = audit.map((entry) => {
@@ -693,8 +832,38 @@ async function loadKeysAndAudit(): Promise<void> {
     });
     auditBody.replaceChildren(...rows);
   }
+}
 
-  await loadGovernance();
+async function loadKeysAndAudit(): Promise<void> {
+  if (!currentEnv) return;
+  invalidateTabCache();
+  await ensureTabLoaded(activeTab, true);
+}
+
+async function ensureTabLoaded(tab: string, force = false): Promise<void> {
+  if (!currentEnv) return;
+  const key = `${currentEnv.id}:${currentEnv.revision}`;
+  if (loadedEnvRevisionKey !== key) {
+    loadedTabs.clear();
+    loadedEnvRevisionKey = key;
+  }
+  if (!force && loadedTabs.has(tab)) {
+    return;
+  }
+  try {
+    if (tab === "keys") {
+      await loadKeysTab();
+      loadedTabs.add("keys");
+    } else if (tab === "audit") {
+      await loadAuditTab();
+      loadedTabs.add("audit");
+    } else if (tab === "governance") {
+      await loadGovernance();
+      loadedTabs.add("governance");
+    }
+  } catch (err) {
+    setStatus(err instanceof Error ? err.message : String(err), true);
+  }
 }
 
 async function loadGovernance(): Promise<void> {
@@ -730,6 +899,10 @@ async function loadGovernance(): Promise<void> {
     api.listSchedules(envId),
     api.listWebhooks(envId),
   ]);
+  telemetryMap = new Map(telemetry.map((t) => [t.flagKey, t]));
+  if (currentEnv && currentEnv.id === envId) {
+    renderFlags(currentEnv);
+  }
 
   const crBody = document.getElementById("cr-tbody");
   if (crBody) {
@@ -937,9 +1110,10 @@ async function updateWhoamiBadge(): Promise<void> {
 
 async function selectEnvironment(envId: string): Promise<void> {
   currentEnv = await api.getEnvironment(envId);
+  invalidateTabCache();
   renderEnvironment(currentEnv);
-  await updateWhoamiBadge();
-  await loadKeysAndAudit();
+  await Promise.all([updateWhoamiBadge(), loadTelemetryCache(envId)]);
+  await ensureTabLoaded(activeTab);
 }
 
 async function initSsoAuth(): Promise<void> {
@@ -1082,7 +1256,8 @@ function wireEvents(): void {
 
   for (const tabBtn of document.querySelectorAll<HTMLButtonElement>(".tab-btn")) {
     tabBtn.addEventListener("click", () => {
-      const tab = tabBtn.dataset.tab;
+      const tab = tabBtn.dataset.tab ?? "flags";
+      activeTab = tab;
       for (const b of document.querySelectorAll<HTMLButtonElement>(".tab-btn")) {
         const active = b.dataset.tab === tab;
         b.classList.toggle("active", active);
@@ -1091,6 +1266,7 @@ function wireEvents(): void {
       for (const panel of document.querySelectorAll<HTMLElement>(".panel")) {
         panel.hidden = panel.id !== `panel-${tab}`;
       }
+      void ensureTabLoaded(tab);
     });
   }
 
@@ -1309,6 +1485,51 @@ function wireEvents(): void {
     void refreshAll();
   });
 
+  document.getElementById("flag-propose-cr-btn")?.addEventListener("click", () => {
+    openProposalDialogFromFlag();
+  });
+
+  document.getElementById("proposal-mode-select")?.addEventListener("change", (e) => {
+    const mode = (e.currentTarget as HTMLSelectElement).value;
+    const atGroup = document.getElementById("proposal-at-group");
+    const atInput = document.getElementById("proposal-at-input") as HTMLInputElement | null;
+    if (atGroup) atGroup.hidden = mode !== "schedule";
+    if (atInput) atInput.required = mode === "schedule";
+  });
+
+  const proposalDialog = document.getElementById("proposal-dialog") as HTMLDialogElement | null;
+  const proposalForm = document.getElementById("proposal-form") as HTMLFormElement | null;
+  proposalForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!currentEnv || !pendingProposal || !proposalDialog) return;
+    const submitBtn = document.getElementById("proposal-submit-btn") as HTMLButtonElement | null;
+    void withBusy(submitBtn, "Submitting...", async () => {
+      setDialogError("proposal-dialog-error", "");
+      try {
+        const mode = (document.getElementById("proposal-mode-select") as HTMLSelectElement).value;
+        const title = (document.getElementById("proposal-title-input") as HTMLInputElement).value.trim();
+        if (!title) throw new Error("Title is required.");
+        if (mode === "schedule") {
+          const executeAt = (document.getElementById("proposal-at-input") as HTMLInputElement).value.trim();
+          if (!executeAt) throw new Error("Execute timestamp is required.");
+          await api.createSchedule(currentEnv!.id, title, executeAt, pendingProposal!.proposedDoc);
+          setStatus(`Scheduled change "${title}" for ${executeAt}.`);
+        } else {
+          await api.createChangeRequest(currentEnv!.id, title, pendingProposal!.proposedDoc);
+          setStatus(`Submitted change request "${title}".`);
+        }
+        proposalDialog.close("save");
+        (document.getElementById("flag-dialog") as HTMLDialogElement | null)?.close("cancel");
+        pendingProposal = null;
+        await loadKeysAndAudit();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setDialogError("proposal-dialog-error", msg);
+        setStatus(msg, true);
+      }
+    });
+  });
+
   const flagDialog = document.getElementById("flag-dialog") as HTMLDialogElement;
   const flagForm = document.getElementById("flag-form") as HTMLFormElement;
   flagForm.addEventListener("submit", (e) => {
@@ -1434,7 +1655,8 @@ function wireEvents(): void {
   document.getElementById("create-key-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!currentEnv) return;
-    void (async () => {
+    const btn = (e.currentTarget as HTMLFormElement).querySelector<HTMLButtonElement>('button[type="submit"]');
+    void withBusy(btn, "Creating...", async () => {
       try {
         const name = (document.getElementById("key-name-input") as HTMLInputElement).value.trim();
         const type = (document.getElementById("key-type-select") as HTMLSelectElement)
@@ -1447,18 +1669,19 @@ function wireEvents(): void {
           box.hidden = false;
         }
         (document.getElementById("key-name-input") as HTMLInputElement).value = "";
-        await loadKeysAndAudit();
+        await loadKeysTab();
         setStatus(`Created ${type} key "${name}".`);
       } catch (err) {
         setStatus(err instanceof Error ? err.message : String(err), true);
       }
-    })();
+    });
   });
 
   document.getElementById("create-cr-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!currentEnv) return;
-    void (async () => {
+    const btn = (e.currentTarget as HTMLFormElement).querySelector<HTMLButtonElement>('button[type="submit"]');
+    void withBusy(btn, "Submitting...", async () => {
       try {
         const titleInput = document.getElementById("cr-title-input") as HTMLInputElement;
         const jsonEditor = document.getElementById("doc-json-editor") as HTMLTextAreaElement;
@@ -1470,7 +1693,7 @@ function wireEvents(): void {
       } catch (err) {
         setStatus(err instanceof Error ? err.message : String(err), true);
       }
-    })();
+    });
   });
 
   document.getElementById("env-require-approval-toggle")?.addEventListener("change", (e) => {
@@ -1496,7 +1719,8 @@ function wireEvents(): void {
     if (!currentEnv) return;
     const targetId = (document.getElementById("promote-target-select") as HTMLSelectElement).value;
     if (!targetId) return;
-    void (async () => {
+    const btn = (e.currentTarget as HTMLFormElement).querySelector<HTMLButtonElement>('button[type="submit"]');
+    void withBusy(btn, "Promoting...", async () => {
       try {
         const res = await api.promoteEnvironment(currentEnv!.id, targetId);
         await loadKeysAndAudit();
@@ -1508,13 +1732,14 @@ function wireEvents(): void {
       } catch (err) {
         setStatus(err instanceof Error ? err.message : String(err), true);
       }
-    })();
+    });
   });
 
   document.getElementById("create-schedule-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!currentEnv) return;
-    void (async () => {
+    const btn = (e.currentTarget as HTMLFormElement).querySelector<HTMLButtonElement>('button[type="submit"]');
+    void withBusy(btn, "Scheduling...", async () => {
       try {
         const titleEl = document.getElementById("schedule-title-input") as HTMLInputElement;
         const atEl = document.getElementById("schedule-at-input") as HTMLInputElement;
@@ -1532,13 +1757,14 @@ function wireEvents(): void {
       } catch (err) {
         setStatus(err instanceof Error ? err.message : String(err), true);
       }
-    })();
+    });
   });
 
   document.getElementById("create-webhook-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     if (!currentEnv) return;
-    void (async () => {
+    const btn = (e.currentTarget as HTMLFormElement).querySelector<HTMLButtonElement>('button[type="submit"]');
+    void withBusy(btn, "Adding...", async () => {
       try {
         const nameEl = document.getElementById("webhook-name-input") as HTMLInputElement;
         const urlEl = document.getElementById("webhook-url-input") as HTMLInputElement;
@@ -1560,11 +1786,13 @@ function wireEvents(): void {
       } catch (err) {
         setStatus(err instanceof Error ? err.message : String(err), true);
       }
-    })();
+    });
   });
 
   document.getElementById("audit-filter-btn")?.addEventListener("click", () => {
-    void loadKeysAndAudit();
+    void loadAuditTab().catch((err) =>
+      setStatus(err instanceof Error ? err.message : String(err), true)
+    );
   });
 
   document.getElementById("audit-verify-btn")?.addEventListener("click", () => {

@@ -73,6 +73,7 @@
               <th>State</th>
               <th>Default Variant</th>
               <th>Rules</th>
+              <th>Usage</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -186,124 +187,145 @@
     </section>
 
     <section id="panel-governance" class="panel" hidden>
-      <div class="panel-header">
-        <h2>Environment Protection &amp; Promotion</h2>
-        <div class="inline-form">
-          <label class="control-group" style="flex-direction:row;align-items:center;gap:0.4rem">
-            <input id="env-require-approval-toggle" type="checkbox">
-            <span>Require Change Request approval (4-eyes)</span>
-          </label>
-          <form id="promote-form" class="inline-form">
-            <select id="promote-target-select" aria-label="Target environment"></select>
-            <button type="submit" class="btn small primary">Promote All Flags</button>
-          </form>
+      <nav class="gov-jump-nav" aria-label="Governance sections">
+        <a href="#gov-protection" class="btn small">Protection &amp; Promotion</a>
+        <a href="#gov-crs" class="btn small">Change Requests</a>
+        <a href="#gov-schedules" class="btn small">Scheduled Changes</a>
+        <a href="#gov-revisions" class="btn small">Revisions</a>
+        <a href="#gov-telemetry" class="btn small">Usage &amp; Stale</a>
+        <a href="#gov-webhooks" class="btn small">Webhooks</a>
+      </nav>
+
+      <div id="gov-protection" class="subpanel">
+        <div class="panel-header">
+          <h2>Environment Protection &amp; Promotion</h2>
+          <div class="inline-form">
+            <label class="control-group" style="flex-direction:row;align-items:center;gap:0.4rem">
+              <input id="env-require-approval-toggle" type="checkbox">
+              <span>Require Change Request approval (4-eyes)</span>
+            </label>
+            <form id="promote-form" class="inline-form">
+              <select id="promote-target-select" aria-label="Target environment"></select>
+              <button type="submit" class="btn small primary">Promote All Flags</button>
+            </form>
+          </div>
         </div>
       </div>
 
-      <div class="panel-header" style="margin-top:1.25rem">
-        <h2 id="cr-caption">Change Requests &amp; Approvals</h2>
-        <form id="create-cr-form" class="inline-form">
-          <input id="cr-title-input" type="text" placeholder="Change request title" required>
-          <button type="submit" class="btn primary">Submit Proposal (from JSON Sync)</button>
-        </form>
-      </div>
-      <div tabindex="0" role="region" aria-labelledby="cr-caption" class="table-wrapper">
-        <table>
-          <thead>
-            <tr>
-              <th>Title</th>
-              <th>Diff</th>
-              <th>Status</th>
-              <th>Author</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="cr-tbody"></tbody>
-        </table>
-      </div>
-
-      <div class="panel-header" style="margin-top:1.25rem">
-        <h2 id="revisions-caption">Revision History &amp; Rollback</h2>
-      </div>
-      <div tabindex="0" role="region" aria-labelledby="revisions-caption" class="table-wrapper">
-        <table>
-          <thead>
-            <tr>
-              <th>Revision</th>
-              <th>Actor</th>
-              <th>Timestamp</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="revisions-tbody"></tbody>
-        </table>
+      <div id="gov-crs" class="subpanel">
+        <div class="panel-header">
+          <h2 id="cr-caption">Change Requests &amp; Approvals</h2>
+          <form id="create-cr-form" class="inline-form">
+            <input id="cr-title-input" type="text" placeholder="Change request title" required>
+            <button type="submit" class="btn primary">Submit Proposal (from JSON Sync)</button>
+          </form>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="cr-caption" class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Diff</th>
+                <th>Status</th>
+                <th>Author</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="cr-tbody"></tbody>
+          </table>
+        </div>
       </div>
 
-      <div class="panel-header" style="margin-top:1.25rem">
-        <h2 id="telemetry-caption">Usage &amp; Stale Flag Detection</h2>
-      </div>
-      <div tabindex="0" role="region" aria-labelledby="telemetry-caption" class="table-wrapper">
-        <table>
-          <thead>
-            <tr>
-              <th>Flag Key</th>
-              <th>Evaluations</th>
-              <th>Variants</th>
-              <th>Last Evaluated</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody id="telemetry-tbody"></tbody>
-        </table>
-      </div>
-
-      <div class="panel-header" style="margin-top:1.25rem">
-        <h2 id="schedules-caption">Scheduled Changes</h2>
-        <form id="create-schedule-form" class="inline-form">
-          <input id="schedule-title-input" type="text" placeholder="Schedule title" required>
-          <input id="schedule-at-input" type="text" placeholder="ISO timestamp (e.g. 2026-12-31T00:00:00Z)" required>
-          <button type="submit" class="btn small primary">Schedule (from JSON Sync)</button>
-        </form>
-      </div>
-      <div tabindex="0" role="region" aria-labelledby="schedules-caption" class="table-wrapper">
-        <table>
-          <thead>
-            <tr>
-              <th>Title</th>
-              <th>Execute At</th>
-              <th>Status</th>
-              <th>Author</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="schedules-tbody"></tbody>
-        </table>
+      <div id="gov-schedules" class="subpanel">
+        <div class="panel-header">
+          <h2 id="schedules-caption">Scheduled Changes</h2>
+          <form id="create-schedule-form" class="inline-form">
+            <input id="schedule-title-input" type="text" placeholder="Schedule title" required>
+            <input id="schedule-at-input" type="text" placeholder="ISO timestamp (e.g. 2026-12-31T00:00:00Z)" required>
+            <button type="submit" class="btn small primary">Schedule (from JSON Sync)</button>
+          </form>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="schedules-caption" class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Execute At</th>
+                <th>Status</th>
+                <th>Author</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="schedules-tbody"></tbody>
+          </table>
+        </div>
       </div>
 
-      <div class="panel-header" style="margin-top:1.25rem">
-        <h2 id="webhooks-caption">Outbound Webhooks</h2>
-        <form id="create-webhook-form" class="inline-form">
-          <input id="webhook-name-input" type="text" placeholder="Webhook name" required>
-          <input id="webhook-url-input" type="url" placeholder="https://hooks.example.com/flags" required>
-          <button type="submit" class="btn small primary">Add Webhook</button>
-        </form>
+      <div id="gov-revisions" class="subpanel">
+        <div class="panel-header">
+          <h2 id="revisions-caption">Revision History &amp; Rollback</h2>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="revisions-caption" class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Revision</th>
+                <th>Actor</th>
+                <th>Timestamp</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="revisions-tbody"></tbody>
+          </table>
+        </div>
       </div>
-      <div id="webhook-secret-box" class="secret-box" hidden>
-        <strong>Copy signing secret now (shown once):</strong>
-        <code id="webhook-secret-value"></code>
+
+      <div id="gov-telemetry" class="subpanel">
+        <div class="panel-header">
+          <h2 id="telemetry-caption">Usage &amp; Stale Flag Detection</h2>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="telemetry-caption" class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Flag Key</th>
+                <th>Evaluations</th>
+                <th>Variants</th>
+                <th>Last Evaluated</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="telemetry-tbody"></tbody>
+          </table>
+        </div>
       </div>
-      <div tabindex="0" role="region" aria-labelledby="webhooks-caption" class="table-wrapper">
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>URL</th>
-              <th>Events</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="webhooks-tbody"></tbody>
-        </table>
+
+      <div id="gov-webhooks" class="subpanel">
+        <div class="panel-header">
+          <h2 id="webhooks-caption">Outbound Webhooks</h2>
+          <form id="create-webhook-form" class="inline-form">
+            <input id="webhook-name-input" type="text" placeholder="Webhook name" required>
+            <input id="webhook-url-input" type="url" placeholder="https://hooks.example.com/flags" required>
+            <button type="submit" class="btn small primary">Add Webhook</button>
+          </form>
+        </div>
+        <div id="webhook-secret-box" class="secret-box" hidden>
+          <strong>Copy signing secret now (shown once):</strong>
+          <code id="webhook-secret-value"></code>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="webhooks-caption" class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>URL</th>
+                <th>Events</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="webhooks-tbody"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -380,10 +402,41 @@
         <summary>Advanced JSON Preview</summary>
         <pre id="flag-json-preview"></pre>
       </details>
+      <p id="flag-protected-note" class="notice-banner" hidden>
+        This environment is protected (4-eyes). Submit your change as a Change Request or Schedule it.
+      </p>
       <p id="flag-dialog-error" class="dialog-error" role="alert" hidden></p>
       <div class="dialog-actions">
         <button type="button" class="btn" data-dialog-cancel="flag-dialog">Cancel</button>
-        <button type="submit" value="save" class="btn primary">Save Flag</button>
+        <button type="button" id="flag-propose-cr-btn" class="btn">Propose / Schedule</button>
+        <button type="submit" id="flag-save-btn" value="save" class="btn primary">Save Flag</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="proposal-dialog" aria-labelledby="proposal-dialog-title" closedby="any">
+    <h1 id="proposal-dialog-title">Propose or Schedule Flag Change</h1>
+    <form id="proposal-form" method="dialog" class="dialog-form">
+      <div id="proposal-diff-summary" class="diff-summary"></div>
+      <label class="stack">
+        <span>Proposal Mode</span>
+        <select id="proposal-mode-select">
+          <option value="cr">Submit Change Request (approval workflow)</option>
+          <option value="schedule">Schedule Change (execute at timestamp)</option>
+        </select>
+      </label>
+      <label class="stack">
+        <span>Title</span>
+        <input id="proposal-title-input" type="text" required placeholder="Enable new-checkout rollout">
+      </label>
+      <label class="stack" id="proposal-at-group" hidden>
+        <span>Execute At (ISO UTC timestamp)</span>
+        <input id="proposal-at-input" type="text" placeholder="2026-12-31T00:00:00Z">
+      </label>
+      <p id="proposal-dialog-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-dialog-cancel="proposal-dialog">Cancel</button>
+        <button type="submit" id="proposal-submit-btn" value="save" class="btn primary">Submit Proposal</button>
       </div>
     </form>
   </dialog>

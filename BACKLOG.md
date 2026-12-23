@@ -71,8 +71,8 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
   - Updated Node/TypeScript quickstart to use `PallattuServerProvider` with `serverUrl` and Java/Spring quickstart to wrap `PallattuFlagsClient` with `PallattuOpenFeatureProvider`.
 - [x] **F28: Admin Console Dialog Safety, Parameterized Confirmations & Production Guards (`ui/`)**
   - Validated and saved modal forms inside `submit` handlers with inline `.dialog-error` messages and busy button states so failed saves keep user input intact, parameterized `#confirm-dialog` titles/labels per action, and added production header accent + toggle confirmation and protected-environment badges.
-- [ ] **F29: Visual Change Request & Schedule Proposals, Inline Stale Badges & Lazy Tab Loading (`ui/`)**
-  - Add direct Change Request and Schedule proposal flow from the visual Flag Editor, surface telemetry/stale status inline in the Flags table, organize Governance into clear subpanel cards with jump links, lazy-load secondary tabs, and guard async buttons against double submits.
+- [x] **F29: Visual Change Request & Schedule Proposals, Inline Stale Badges & Lazy Tab Loading (`ui/`)**
+  - Added `#proposal-dialog` triggered directly from the Flag Editor with diff summary and Change Request/Schedule mode switch, surfaced telemetry/stale status inline in the Flags table, organized Governance into `.subpanel` cards with jump links, lazy-loaded secondary tabs per revision, and guarded async submit buttons with `withBusy`.
 - [ ] **F30: Flag Search/Filters, Empty States, Auth Dialog Header Cleanup & Secret Copy Actions (`ui/`)**
   - Add search and state/stale filtering for Flags, purposeful empty states across all tables, a compact header Auth dialog for SSO/Bearer token entry, and one-click Copy buttons for flag keys and one-time secrets.
 - [ ] **F31: Enhanced Visual Flag & Segment Builders (`ui/src/builder.ts`, `ui/src/app.ts`, `ui/public/`)**
