@@ -13,6 +13,7 @@
       <h1>Pallattu Flags</h1>
       <span class="badge" id="revision-badge">rev: -</span>
       <span class="badge" id="role-badge">role: -</span>
+      <span class="badge env-protection-badge" id="env-protection-badge" hidden>Protected (4-eyes)</span>
     </div>
     <div class="controls">
       <div class="control-group">
@@ -379,8 +380,9 @@
         <summary>Advanced JSON Preview</summary>
         <pre id="flag-json-preview"></pre>
       </details>
+      <p id="flag-dialog-error" class="dialog-error" role="alert" hidden></p>
       <div class="dialog-actions">
-        <button type="submit" value="cancel" class="btn">Cancel</button>
+        <button type="button" class="btn" data-dialog-cancel="flag-dialog">Cancel</button>
         <button type="submit" value="save" class="btn primary">Save Flag</button>
       </div>
     </form>
@@ -397,19 +399,20 @@
         <span>Conditions (JSON array)</span>
         <textarea id="segment-conditions-input" rows="6">[{ "attribute": "plan", "operator": "eq", "value": "pro" }]</textarea>
       </label>
+      <p id="segment-dialog-error" class="dialog-error" role="alert" hidden></p>
       <div class="dialog-actions">
-        <button type="submit" value="cancel" class="btn">Cancel</button>
+        <button type="button" class="btn" data-dialog-cancel="segment-dialog">Cancel</button>
         <button type="submit" value="save" class="btn primary">Save Segment</button>
       </div>
     </form>
   </dialog>
 
   <dialog id="confirm-dialog" aria-labelledby="confirm-dialog-title">
-    <h1 id="confirm-dialog-title">Confirm Deletion</h1>
+    <h1 id="confirm-dialog-title">Confirm Action</h1>
     <p id="confirm-dialog-message"></p>
     <form method="dialog" class="dialog-actions">
       <button type="submit" value="cancel" class="btn" autofocus>Cancel</button>
-      <button type="submit" value="confirm" class="btn danger">Delete</button>
+      <button type="submit" id="confirm-dialog-btn" value="confirm" class="btn danger">Confirm</button>
     </form>
   </dialog>
 
@@ -432,8 +435,9 @@
         <input id="project-default-envs-input" type="checkbox" checked>
         <span>Create default development &amp; production environments</span>
       </label>
+      <p id="project-dialog-error" class="dialog-error" role="alert" hidden></p>
       <div class="dialog-actions">
-        <button type="submit" value="cancel" class="btn">Cancel</button>
+        <button type="button" class="btn" data-dialog-cancel="project-dialog">Cancel</button>
         <button type="submit" value="save" class="btn primary">Create Project</button>
       </div>
     </form>
@@ -450,8 +454,9 @@
         <span>Environment Key</span>
         <input id="env-key-input" type="text" required placeholder="staging">
       </label>
+      <p id="env-dialog-error" class="dialog-error" role="alert" hidden></p>
       <div class="dialog-actions">
-        <button type="submit" value="cancel" class="btn">Cancel</button>
+        <button type="button" class="btn" data-dialog-cancel="env-dialog">Cancel</button>
         <button type="submit" value="save" class="btn primary">Create Environment</button>
       </div>
     </form>

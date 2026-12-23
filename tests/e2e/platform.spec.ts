@@ -110,9 +110,20 @@ test.describe("Pallattu Flags Platform E2E", () => {
     await page.selectOption("#project-select", "default");
     await expect(page.locator("#env-select")).toContainText("Development");
 
+    // Verify invalid flag save keeps dialog open with inline error
+    const dialog = page.locator("#flag-dialog");
+    await page.click("#new-flag-btn");
+    await expect(dialog).toBeVisible();
+    await page.fill("#flag-key-input", "bad-flag");
+    await page.locator("#variants-builder input").nth(1).fill("not-a-bool");
+    await page.click('#flag-form button[type="submit"][value="save"]');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator("#flag-dialog-error")).toContainText("Boolean variant value");
+    await page.click('[data-dialog-cancel="flag-dialog"]');
+    await expect(dialog).toBeHidden();
+
     // Create a new flag with the visual rule builder
     await page.click("#new-flag-btn");
-    const dialog = page.locator("#flag-dialog");
     await expect(dialog).toBeVisible();
     await expect(page.locator("#add-prereq-btn")).toBeVisible();
     await expect(page.locator("#flag-archived-input")).toBeVisible();
@@ -147,6 +158,15 @@ test.describe("Pallattu Flags Platform E2E", () => {
 
     await page.click('.tab-btn[data-tab="governance"]');
     await expect(page.locator("#revisions-tbody tr").first()).toBeVisible();
+
+    // Verify parameterized confirm dialog for Rollback
+    const rollbackBtn = page.locator("#revisions-tbody button", { hasText: "Rollback" }).first();
+    if (await rollbackBtn.count()) {
+      await rollbackBtn.click();
+      await expect(page.locator("#confirm-dialog-title")).toHaveText("Rollback Environment");
+      await expect(page.locator("#confirm-dialog-btn")).toHaveText("Rollback");
+      await page.click('#confirm-dialog button[value="cancel"]');
+    }
 
     await page.fill("#cr-title-input", "E2E CR");
     await page.click('#create-cr-form button[type="submit"]');

@@ -69,8 +69,8 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
   - Updated live playground with cascading `express-checkout` prerequisites and new governance/telemetry docs, bumped all JS/Java packages to `0.2.0`, and tagged release `v0.2.0`.
 - [x] **F27: Fix Landing Page Quickstart SDK Snippets (`site/main.ts`)**
   - Updated Node/TypeScript quickstart to use `PallattuServerProvider` with `serverUrl` and Java/Spring quickstart to wrap `PallattuFlagsClient` with `PallattuOpenFeatureProvider`.
-- [ ] **F28: Admin Console Dialog Safety, Parameterized Confirmations & Production Guards (`ui/`)**
-  - Prevent silent data loss by validating and saving inside form `submit` handlers before closing modals, parameterize `#confirm-dialog` titles/labels per action (Delete, Revoke, Rollback, Production Toggle), and highlight/guard production and protected environments.
+- [x] **F28: Admin Console Dialog Safety, Parameterized Confirmations & Production Guards (`ui/`)**
+  - Validated and saved modal forms inside `submit` handlers with inline `.dialog-error` messages and busy button states so failed saves keep user input intact, parameterized `#confirm-dialog` titles/labels per action, and added production header accent + toggle confirmation and protected-environment badges.
 - [ ] **F29: Visual Change Request & Schedule Proposals, Inline Stale Badges & Lazy Tab Loading (`ui/`)**
   - Add direct Change Request and Schedule proposal flow from the visual Flag Editor, surface telemetry/stale status inline in the Flags table, organize Governance into clear subpanel cards with jump links, lazy-load secondary tabs, and guard async buttons against double submits.
 - [ ] **F30: Flag Search/Filters, Empty States, Auth Dialog Header Cleanup & Secret Copy Actions (`ui/`)**

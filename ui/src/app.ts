@@ -70,12 +70,39 @@ function installLightDismissFallback(): void {
   }
 }
 
-function askConfirm(message: string, onConfirm: () => Promise<void>): void {
+interface ConfirmOptions {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  tone?: "danger" | "primary";
+}
+
+function setDialogError(id: string, message: string): void {
+  const errEl = document.getElementById(id);
+  if (!errEl) return;
+  errEl.textContent = message;
+  errEl.hidden = !message;
+}
+
+function askConfirm(options: ConfirmOptions, onConfirm: () => Promise<void>): void {
   const dialog = document.getElementById("confirm-dialog") as HTMLDialogElement;
+  const titleEl = document.getElementById("confirm-dialog-title");
   const msgEl = document.getElementById("confirm-dialog-message");
-  if (msgEl) msgEl.textContent = message;
+  const confirmBtn = document.getElementById("confirm-dialog-btn") as HTMLButtonElement | null;
+  if (titleEl) titleEl.textContent = options.title;
+  if (msgEl) msgEl.textContent = options.message;
+  if (confirmBtn) {
+    confirmBtn.textContent = options.confirmLabel;
+    const tone = options.tone ?? "danger";
+    confirmBtn.classList.toggle("danger", tone === "danger");
+    confirmBtn.classList.toggle("primary", tone === "primary");
+  }
   pendingDelete = onConfirm;
   dialog.showModal();
+}
+
+function isProductionEnv(env: UiEnvironment | null): boolean {
+  return env?.key === "production" || env?.key === "prod";
 }
 
 function renderFlags(env: UiEnvironment): void {
@@ -121,11 +148,19 @@ function renderFlags(env: UiEnvironment): void {
     const delBtn = el("button", "Delete", "btn small danger");
     delBtn.type = "button";
     delBtn.addEventListener("click", () => {
-      askConfirm(`Delete flag "${key}"?`, async () => {
-        currentEnv = await api.deleteFlag(env.id, key);
-        renderEnvironment(currentEnv);
-        setStatus(`Deleted flag "${key}".`);
-      });
+      askConfirm(
+        {
+          title: "Confirm Deletion",
+          message: `Delete flag "${key}"?`,
+          confirmLabel: "Delete",
+          tone: "danger",
+        },
+        async () => {
+          currentEnv = await api.deleteFlag(env.id, key);
+          renderEnvironment(currentEnv);
+          setStatus(`Deleted flag "${key}".`);
+        }
+      );
     });
 
     actionsTd.append(toggleBtn, editBtn, delBtn);
@@ -153,11 +188,19 @@ function renderSegments(env: UiEnvironment): void {
     const delBtn = el("button", "Delete", "btn small danger");
     delBtn.type = "button";
     delBtn.addEventListener("click", () => {
-      askConfirm(`Delete segment "${key}"?`, async () => {
-        currentEnv = await api.deleteSegment(env.id, key);
-        renderEnvironment(currentEnv);
-        setStatus(`Deleted segment "${key}".`);
-      });
+      askConfirm(
+        {
+          title: "Confirm Deletion",
+          message: `Delete segment "${key}"?`,
+          confirmLabel: "Delete",
+          tone: "danger",
+        },
+        async () => {
+          currentEnv = await api.deleteSegment(env.id, key);
+          renderEnvironment(currentEnv);
+          setStatus(`Deleted segment "${key}".`);
+        }
+      );
     });
 
     actionsTd.append(editBtn, delBtn);
@@ -172,6 +215,16 @@ function renderEnvironment(env: UiEnvironment): void {
   const badge = document.getElementById("revision-badge");
   if (badge) badge.textContent = `rev: ${env.revision}`;
 
+  const isProd = isProductionEnv(env);
+  const isProtected = Boolean(env.requireApproval);
+  document.body.dataset.envTier = isProd ? "production" : "standard";
+  document.body.dataset.envProtected = isProtected ? "true" : "false";
+  const protBadge = document.getElementById("env-protection-badge");
+  if (protBadge) {
+    protBadge.hidden = !isProtected;
+    protBadge.textContent = "Protected (4-eyes)";
+  }
+
   const jsonEditor = document.getElementById("doc-json-editor") as HTMLTextAreaElement | null;
   if (jsonEditor) {
     jsonEditor.value = JSON.stringify(env.document, null, 2);
@@ -181,13 +234,34 @@ function renderEnvironment(env: UiEnvironment): void {
   renderSegments(env);
 }
 
+async function applyFlagToggle(key: string, flag: UiFlagDefinition): Promise<void> {
+  if (!currentEnv) return;
+  const nextState = flag.state === "ENABLED" ? "DISABLED" : "ENABLED";
+  currentEnv = await api.upsertFlag(currentEnv.id, key, { ...flag, state: nextState });
+  renderEnvironment(currentEnv);
+  setStatus(`Flag "${key}" is now ${nextState}.`);
+}
+
 async function toggleFlagState(key: string, flag: UiFlagDefinition): Promise<void> {
   if (!currentEnv) return;
+  const nextState = flag.state === "ENABLED" ? "DISABLED" : "ENABLED";
+  const actionLabel = nextState === "DISABLED" ? "Disable Flag" : "Enable Flag";
+  if (isProductionEnv(currentEnv) && !currentEnv.requireApproval) {
+    askConfirm(
+      {
+        title: "Update Production Flag",
+        message: `${nextState === "DISABLED" ? "Disable" : "Enable"} flag "${key}" in ${currentEnv.name}?`,
+        confirmLabel: actionLabel,
+        tone: "danger",
+      },
+      async () => {
+        await applyFlagToggle(key, flag);
+      }
+    );
+    return;
+  }
   try {
-    const nextState = flag.state === "ENABLED" ? "DISABLED" : "ENABLED";
-    currentEnv = await api.upsertFlag(currentEnv.id, key, { ...flag, state: nextState });
-    renderEnvironment(currentEnv);
-    setStatus(`Flag "${key}" is now ${nextState}.`);
+    await applyFlagToggle(key, flag);
   } catch (err) {
     setStatus(err instanceof Error ? err.message : String(err), true);
   }
@@ -527,6 +601,7 @@ function openFlagDialog(key?: string, existing?: UiFlagDefinition): void {
   }
 
   renderVisualBuilder();
+  setDialogError("flag-dialog-error", "");
   dialog.showModal();
 }
 
@@ -544,6 +619,7 @@ function openSegmentDialog(key?: string, existing?: UiSegment): void {
     2
   );
 
+  setDialogError("segment-dialog-error", "");
   dialog.showModal();
 }
 
@@ -580,11 +656,19 @@ async function loadKeysAndAudit(): Promise<void> {
         const revokeBtn = el("button", "Revoke", "btn small danger");
         revokeBtn.type = "button";
         revokeBtn.addEventListener("click", () => {
-          askConfirm(`Revoke API key "${k.name}"?`, async () => {
-            await api.revokeKey(currentEnv!.id, k.id);
-            await loadKeysAndAudit();
-            setStatus(`Revoked API key "${k.name}".`);
-          });
+          askConfirm(
+            {
+              title: "Revoke API Key",
+              message: `Revoke API key "${k.name}"?`,
+              confirmLabel: "Revoke",
+              tone: "danger",
+            },
+            async () => {
+              await api.revokeKey(currentEnv!.id, k.id);
+              await loadKeysAndAudit();
+              setStatus(`Revoked API key "${k.name}".`);
+            }
+          );
         });
         td.append(revokeBtn);
       }
@@ -713,12 +797,20 @@ async function loadGovernance(): Promise<void> {
         const rbBtn = el("button", "Rollback", "btn small");
         rbBtn.type = "button";
         rbBtn.addEventListener("click", () => {
-          askConfirm(`Rollback environment to revision "${rev.revision}"?`, async () => {
-            currentEnv = await api.rollback(envId, rev.revision);
-            renderEnvironment(currentEnv);
-            await loadKeysAndAudit();
-            setStatus(`Rolled back to revision "${rev.revision}".`);
-          });
+          askConfirm(
+            {
+              title: "Rollback Environment",
+              message: `Rollback environment to revision "${rev.revision}"?`,
+              confirmLabel: "Rollback",
+              tone: "danger",
+            },
+            async () => {
+              currentEnv = await api.rollback(envId, rev.revision);
+              renderEnvironment(currentEnv);
+              await loadKeysAndAudit();
+              setStatus(`Rolled back to revision "${rev.revision}".`);
+            }
+          );
         });
         td.append(rbBtn);
       }
@@ -807,11 +899,19 @@ async function loadGovernance(): Promise<void> {
       const delBtn = el("button", "Delete", "btn small danger");
       delBtn.type = "button";
       delBtn.addEventListener("click", () => {
-        askConfirm(`Delete webhook "${wh.name}"?`, async () => {
-          await api.deleteWebhook(envId, wh.id);
-          await loadKeysAndAudit();
-          setStatus(`Deleted webhook "${wh.name}".`);
-        });
+        askConfirm(
+          {
+            title: "Confirm Deletion",
+            message: `Delete webhook "${wh.name}"?`,
+            confirmLabel: "Delete",
+            tone: "danger",
+          },
+          async () => {
+            await api.deleteWebhook(envId, wh.id);
+            await loadKeysAndAudit();
+            setStatus(`Deleted webhook "${wh.name}".`);
+          }
+        );
       });
       td.append(testBtn, delBtn);
       tr.append(td);
@@ -997,16 +1097,33 @@ function wireEvents(): void {
   document.getElementById("new-flag-btn")?.addEventListener("click", () => openFlagDialog());
   document.getElementById("new-segment-btn")?.addEventListener("click", () => openSegmentDialog());
 
+  for (const cancelBtn of document.querySelectorAll<HTMLButtonElement>("[data-dialog-cancel]")) {
+    cancelBtn.addEventListener("click", () => {
+      const targetId = cancelBtn.dataset.dialogCancel;
+      if (!targetId) return;
+      const dlg = document.getElementById(targetId) as HTMLDialogElement | null;
+      dlg?.close("cancel");
+    });
+  }
+
   const projectDialog = document.getElementById("project-dialog") as HTMLDialogElement | null;
+  const projectForm = document.getElementById("project-form") as HTMLFormElement | null;
   document.getElementById("new-project-btn")?.addEventListener("click", () => {
-    (document.getElementById("project-form") as HTMLFormElement | null)?.reset();
+    projectForm?.reset();
+    setDialogError("project-dialog-error", "");
     projectDialog?.showModal();
   });
-  projectDialog?.addEventListener("close", () => {
-    const action = projectDialog.returnValue;
-    projectDialog.returnValue = "";
-    if (action !== "save") return;
+  projectForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!projectDialog) return;
+    const submitBtn = projectForm.querySelector<HTMLButtonElement>('button[type="submit"][value="save"]');
+    const origLabel = submitBtn?.textContent ?? "Create Project";
     void (async () => {
+      setDialogError("project-dialog-error", "");
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Saving...";
+      }
       try {
         const name = (document.getElementById("project-name-input") as HTMLInputElement).value.trim();
         const idRaw = (document.getElementById("project-id-input") as HTMLInputElement).value.trim();
@@ -1016,7 +1133,9 @@ function wireEvents(): void {
         const createDefaults = (
           document.getElementById("project-default-envs-input") as HTMLInputElement
         ).checked;
-        if (!name) return;
+        if (!name) {
+          throw new Error("Project name is required.");
+        }
 
         const project = await api.createProject({
           ...(idRaw ? { id: idRaw } : {}),
@@ -1037,35 +1156,64 @@ function wireEvents(): void {
           });
           preferredEnvId = dev.id;
         }
+        projectDialog.close("save");
         await refreshAll(project.id, preferredEnvId);
         setStatus(`Created project "${project.name}".`);
       } catch (err) {
-        setStatus(err instanceof Error ? err.message : String(err), true);
+        const msg = err instanceof Error ? err.message : String(err);
+        setDialogError("project-dialog-error", msg);
+        setStatus(msg, true);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origLabel;
+        }
       }
     })();
   });
 
   const envDialog = document.getElementById("env-dialog") as HTMLDialogElement | null;
+  const envForm = document.getElementById("env-form") as HTMLFormElement | null;
   document.getElementById("new-env-btn")?.addEventListener("click", () => {
-    (document.getElementById("env-form") as HTMLFormElement | null)?.reset();
+    envForm?.reset();
+    setDialogError("env-dialog-error", "");
     envDialog?.showModal();
   });
-  envDialog?.addEventListener("close", () => {
-    const action = envDialog.returnValue;
-    envDialog.returnValue = "";
-    if (action !== "save") return;
+  envForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!envDialog) return;
     const projectId = (document.getElementById("project-select") as HTMLSelectElement).value;
-    if (!projectId) return;
+    if (!projectId) {
+      setDialogError("env-dialog-error", "Select a project first.");
+      return;
+    }
+    const submitBtn = envForm.querySelector<HTMLButtonElement>('button[type="submit"][value="save"]');
+    const origLabel = submitBtn?.textContent ?? "Create Environment";
     void (async () => {
+      setDialogError("env-dialog-error", "");
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Saving...";
+      }
       try {
         const name = (document.getElementById("env-name-input") as HTMLInputElement).value.trim();
         const key = (document.getElementById("env-key-input") as HTMLInputElement).value.trim();
-        if (!name || !key) return;
+        if (!name || !key) {
+          throw new Error("Environment name and key are required.");
+        }
         const created = await api.createEnvironment(projectId, { key, name });
+        envDialog.close("save");
         await refreshAll(projectId, created.id);
         setStatus(`Created environment "${created.name}".`);
       } catch (err) {
-        setStatus(err instanceof Error ? err.message : String(err), true);
+        const msg = err instanceof Error ? err.message : String(err);
+        setDialogError("env-dialog-error", msg);
+        setStatus(msg, true);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origLabel;
+        }
       }
     })();
   });
@@ -1162,43 +1310,81 @@ function wireEvents(): void {
   });
 
   const flagDialog = document.getElementById("flag-dialog") as HTMLDialogElement;
-  flagDialog.addEventListener("close", () => {
-    const action = flagDialog.returnValue;
-    flagDialog.returnValue = "";
-    if (action !== "save" || !currentEnv) return;
+  const flagForm = document.getElementById("flag-form") as HTMLFormElement;
+  flagForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!currentEnv) return;
+    const submitBtn = flagForm.querySelector<HTMLButtonElement>('button[type="submit"][value="save"]');
+    const origLabel = submitBtn?.textContent ?? "Save Flag";
     void (async () => {
+      setDialogError("flag-dialog-error", "");
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Saving...";
+      }
       try {
         const key = (document.getElementById("flag-key-input") as HTMLInputElement).value.trim();
+        if (!key) {
+          throw new Error("Flag key is required.");
+        }
         const flag = serializeVisualFlag(visualFlag);
-        currentEnv = await api.upsertFlag(currentEnv.id, editingFlagKey ?? key, flag);
+        const savedKey = editingFlagKey ?? key;
+        currentEnv = await api.upsertFlag(currentEnv.id, savedKey, flag);
+        flagDialog.close("save");
         renderEnvironment(currentEnv);
         await loadKeysAndAudit();
-        setStatus(`Saved flag "${editingFlagKey ?? key}".`);
+        setStatus(`Saved flag "${savedKey}".`);
       } catch (err) {
-        setStatus(err instanceof Error ? err.message : String(err), true);
+        const msg = err instanceof Error ? err.message : String(err);
+        setDialogError("flag-dialog-error", msg);
+        setStatus(msg, true);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origLabel;
+        }
       }
     })();
   });
 
   const segmentDialog = document.getElementById("segment-dialog") as HTMLDialogElement;
-  segmentDialog.addEventListener("close", () => {
-    const action = segmentDialog.returnValue;
-    segmentDialog.returnValue = "";
-    if (action !== "save" || !currentEnv) return;
+  const segmentForm = document.getElementById("segment-form") as HTMLFormElement;
+  segmentForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!currentEnv) return;
+    const submitBtn = segmentForm.querySelector<HTMLButtonElement>('button[type="submit"][value="save"]');
+    const origLabel = submitBtn?.textContent ?? "Save Segment";
     void (async () => {
+      setDialogError("segment-dialog-error", "");
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Saving...";
+      }
       try {
         const key = (document.getElementById("segment-key-input") as HTMLInputElement).value.trim();
+        if (!key) {
+          throw new Error("Segment key is required.");
+        }
         const conditions = JSON.parse(
           (document.getElementById("segment-conditions-input") as HTMLTextAreaElement).value
         ) as UiSegment["conditions"];
-        currentEnv = await api.upsertSegment(currentEnv.id, editingSegmentKey ?? key, {
+        const savedKey = editingSegmentKey ?? key;
+        currentEnv = await api.upsertSegment(currentEnv.id, savedKey, {
           conditions,
         });
+        segmentDialog.close("save");
         renderEnvironment(currentEnv);
         await loadKeysAndAudit();
-        setStatus(`Saved segment "${editingSegmentKey ?? key}".`);
+        setStatus(`Saved segment "${savedKey}".`);
       } catch (err) {
-        setStatus(err instanceof Error ? err.message : String(err), true);
+        const msg = err instanceof Error ? err.message : String(err);
+        setDialogError("segment-dialog-error", msg);
+        setStatus(msg, true);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origLabel;
+        }
       }
     })();
   });
