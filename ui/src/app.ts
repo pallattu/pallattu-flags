@@ -10,10 +10,16 @@ import {
 import { derivePkceChallenge, generatePkceVerifier } from "./auth.js";
 import {
   ALL_OPERATORS,
+  OPERATOR_LABELS,
   deserializeVisualFlag,
+  parseConditionValueForJson,
   serializeVisualFlag,
+  type VisualConditionRow,
   type VisualFlagState,
 } from "./builder.js";
+
+const ROLLOUT_COLORS = ["#1d4ed8", "#0d9488", "#d97706", "#7c3aed", "#db2777", "#0284c7"];
+let visualSegmentConditions: VisualConditionRow[] = [];
 
 const api = new AdminApiClient();
 let currentEnv: UiEnvironment | null = null;
@@ -483,14 +489,33 @@ function renderVisualBuilder(): void {
         syncJsonPreview();
       });
 
-      const valInput = document.createElement("input");
-      valInput.type = "text";
-      valInput.value = row.rawValue;
-      valInput.placeholder = "value";
-      valInput.addEventListener("input", () => {
-        row.rawValue = valInput.value;
-        syncJsonPreview();
-      });
+      let valControl: HTMLElement;
+      if (visualFlag.type === "boolean") {
+        const valSel = document.createElement("select");
+        for (const optVal of ["true", "false"]) {
+          const opt = document.createElement("option");
+          opt.value = optVal;
+          opt.textContent = optVal;
+          valSel.append(opt);
+        }
+        valSel.value = row.rawValue === "true" ? "true" : "false";
+        row.rawValue = valSel.value;
+        valSel.addEventListener("change", () => {
+          row.rawValue = valSel.value;
+          syncJsonPreview();
+        });
+        valControl = valSel;
+      } else {
+        const valInput = document.createElement("input");
+        valInput.type = "text";
+        valInput.value = row.rawValue;
+        valInput.placeholder = visualFlag.type === "object" ? '{"key":"value"}' : "value";
+        valInput.addEventListener("input", () => {
+          row.rawValue = valInput.value;
+          syncJsonPreview();
+        });
+        valControl = valInput;
+      }
 
       const removeBtn = el("button", "Remove", "btn small danger");
       removeBtn.type = "button";
@@ -500,7 +525,7 @@ function renderVisualBuilder(): void {
         renderVisualBuilder();
       });
 
-      div.append(keyInput, valInput, removeBtn);
+      div.append(keyInput, valControl, removeBtn);
       return div;
     });
     variantsBox.replaceChildren(...rows);
@@ -516,23 +541,74 @@ function renderVisualPrerequisites(): void {
   const prereqBox = document.getElementById("prerequisites-builder");
   if (!prereqBox) return;
 
+  const envFlags = currentEnv?.document.flags ?? {};
+  const availableFlagKeys = Object.keys(envFlags).filter((k) => k !== editingFlagKey);
+
   const rows = visualFlag.prerequisites.map((prereq, idx) => {
     const div = el("div", undefined, "builder-row");
-    const flagInput = document.createElement("input");
-    flagInput.type = "text";
-    flagInput.value = prereq.flagKey;
-    flagInput.placeholder = "prerequisite flagKey";
-    flagInput.addEventListener("input", () => {
-      prereq.flagKey = flagInput.value;
+    const flagSel = document.createElement("select");
+    const flagOptions = [...availableFlagKeys];
+    if (prereq.flagKey && !flagOptions.includes(prereq.flagKey)) {
+      flagOptions.unshift(prereq.flagKey);
+    }
+    if (flagOptions.length === 0) {
+      const emptyOpt = document.createElement("option");
+      emptyOpt.value = "";
+      emptyOpt.textContent = "(no other flags)";
+      flagSel.append(emptyOpt);
+    } else {
+      for (const fk of flagOptions) {
+        const opt = document.createElement("option");
+        opt.value = fk;
+        opt.textContent = fk;
+        flagSel.append(opt);
+      }
+      if (!prereq.flagKey) {
+        prereq.flagKey = flagOptions[0];
+      }
+    }
+    flagSel.value = prereq.flagKey;
+
+    const varSel = document.createElement("select");
+    const populateVariants = (fk: string) => {
+      const targetDef = envFlags[fk];
+      const vKeys = targetDef ? Object.keys(targetDef.variants) : [];
+      if (prereq.variant && !vKeys.includes(prereq.variant)) {
+        vKeys.unshift(prereq.variant);
+      }
+      if (vKeys.length === 0) {
+        const opt = document.createElement("option");
+        opt.value = "on";
+        opt.textContent = "on";
+        varSel.replaceChildren(opt);
+      } else {
+        varSel.replaceChildren(
+          ...vKeys.map((vk) => {
+            const opt = document.createElement("option");
+            opt.value = vk;
+            opt.textContent = vk;
+            return opt;
+          })
+        );
+        if (!vKeys.includes(prereq.variant)) {
+          prereq.variant = vKeys[0];
+        }
+      }
+      varSel.value = prereq.variant;
+    };
+    populateVariants(prereq.flagKey);
+
+    flagSel.addEventListener("change", () => {
+      prereq.flagKey = flagSel.value;
+      const targetDef = envFlags[prereq.flagKey];
+      const firstVar = targetDef ? Object.keys(targetDef.variants)[0] : "on";
+      prereq.variant = firstVar ?? "on";
+      populateVariants(prereq.flagKey);
       syncJsonPreview();
     });
 
-    const varInput = document.createElement("input");
-    varInput.type = "text";
-    varInput.value = prereq.variant;
-    varInput.placeholder = "required variant";
-    varInput.addEventListener("input", () => {
-      prereq.variant = varInput.value;
+    varSel.addEventListener("change", () => {
+      prereq.variant = varSel.value;
       syncJsonPreview();
     });
 
@@ -544,11 +620,104 @@ function renderVisualPrerequisites(): void {
       syncJsonPreview();
     });
 
-    div.append(flagInput, varInput, removeBtn);
+    div.append(flagSel, varSel, removeBtn);
     return div;
   });
 
   prereqBox.replaceChildren(...rows);
+}
+
+function renderConditionValueControl(
+  cond: VisualConditionRow,
+  onChange: () => void
+): HTMLElement {
+  if (cond.operator === "exists") {
+    const sel = document.createElement("select");
+    for (const val of ["true", "false"]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = val;
+      sel.append(opt);
+    }
+    sel.value = cond.rawValue === "false" ? "false" : "true";
+    cond.rawValue = sel.value;
+    sel.addEventListener("change", () => {
+      cond.rawValue = sel.value;
+      onChange();
+    });
+    return sel;
+  }
+  const valInput = document.createElement("input");
+  valInput.type = "text";
+  valInput.value = cond.rawValue;
+  valInput.placeholder =
+    cond.operator === "in" || cond.operator === "notIn" ? "a, b, c" : "value";
+  valInput.addEventListener("input", () => {
+    cond.rawValue = valInput.value;
+    onChange();
+  });
+  return valInput;
+}
+
+function syncSegmentJsonFromBuilder(): void {
+  const textarea = document.getElementById("segment-conditions-input") as HTMLTextAreaElement | null;
+  if (!textarea) return;
+  try {
+    const list = visualSegmentConditions
+      .filter((c) => c.attribute.trim().length > 0)
+      .map((c) => ({
+        attribute: c.attribute.trim(),
+        operator: c.operator,
+        value: parseConditionValueForJson(c.operator, c.rawValue),
+      }));
+    textarea.value = JSON.stringify(list, null, 2);
+  } catch {
+    // Keep existing text until input is valid
+  }
+}
+
+function renderSegmentConditionsBuilder(): void {
+  const box = document.getElementById("segment-conditions-builder");
+  if (!box) return;
+  const rows = visualSegmentConditions.map((cond, idx) => {
+    const cRow = el("div", undefined, "cond-row");
+    const attrInput = document.createElement("input");
+    attrInput.type = "text";
+    attrInput.value = cond.attribute;
+    attrInput.placeholder = "attribute (e.g. plan)";
+    attrInput.addEventListener("input", () => {
+      cond.attribute = attrInput.value;
+      syncSegmentJsonFromBuilder();
+    });
+
+    const opSel = document.createElement("select");
+    for (const op of ALL_OPERATORS) {
+      const opt = document.createElement("option");
+      opt.value = op;
+      opt.textContent = OPERATOR_LABELS[op];
+      opSel.append(opt);
+    }
+    opSel.value = cond.operator;
+    opSel.addEventListener("change", () => {
+      cond.operator = opSel.value;
+      renderSegmentConditionsBuilder();
+      syncSegmentJsonFromBuilder();
+    });
+
+    const valControl = renderConditionValueControl(cond, syncSegmentJsonFromBuilder);
+
+    const remBtn = el("button", "x", "btn small danger");
+    remBtn.type = "button";
+    remBtn.addEventListener("click", () => {
+      visualSegmentConditions.splice(idx, 1);
+      renderSegmentConditionsBuilder();
+      syncSegmentJsonFromBuilder();
+    });
+
+    cRow.append(attrInput, opSel, valControl, remBtn);
+    return cRow;
+  });
+  box.replaceChildren(...rows);
 }
 
 function renderVisualRules(): void {
@@ -583,6 +752,28 @@ function renderVisualRules(): void {
       syncJsonPreview();
     });
 
+    const orderBtns = el("div", undefined, "rule-order-btns");
+    const upBtn = el("button", "↑", "btn small");
+    upBtn.type = "button";
+    upBtn.disabled = ruleIdx === 0;
+    upBtn.title = "Move rule up";
+    upBtn.addEventListener("click", () => {
+      const [moved] = visualFlag.rules.splice(ruleIdx, 1);
+      visualFlag.rules.splice(ruleIdx - 1, 0, moved);
+      renderVisualRules();
+      syncJsonPreview();
+    });
+    const downBtn = el("button", "↓", "btn small");
+    downBtn.type = "button";
+    downBtn.disabled = ruleIdx === visualFlag.rules.length - 1;
+    downBtn.title = "Move rule down";
+    downBtn.addEventListener("click", () => {
+      const [moved] = visualFlag.rules.splice(ruleIdx, 1);
+      visualFlag.rules.splice(ruleIdx + 1, 0, moved);
+      renderVisualRules();
+      syncJsonPreview();
+    });
+
     const delRuleBtn = el("button", "Delete Rule", "btn small danger");
     delRuleBtn.type = "button";
     delRuleBtn.addEventListener("click", () => {
@@ -590,8 +781,9 @@ function renderVisualRules(): void {
       renderVisualRules();
       syncJsonPreview();
     });
+    orderBtns.append(upBtn, downBtn, delRuleBtn);
 
-    topRow.append(el("span", `Rule #${ruleIdx + 1}`), modeSelect, delRuleBtn);
+    topRow.append(el("span", `Rule #${ruleIdx + 1}`), modeSelect, orderBtns);
     card.append(topRow);
 
     if (availableSegments.length > 0) {
@@ -644,23 +836,17 @@ function renderVisualRules(): void {
       for (const op of ALL_OPERATORS) {
         const opt = document.createElement("option");
         opt.value = op;
-        opt.textContent = op;
+        opt.textContent = OPERATOR_LABELS[op];
         opSel.append(opt);
       }
       opSel.value = cond.operator;
       opSel.addEventListener("change", () => {
         cond.operator = opSel.value;
+        renderVisualRules();
         syncJsonPreview();
       });
 
-      const valInput = document.createElement("input");
-      valInput.type = "text";
-      valInput.value = cond.rawValue;
-      valInput.placeholder = "value";
-      valInput.addEventListener("input", () => {
-        cond.rawValue = valInput.value;
-        syncJsonPreview();
-      });
+      const valControl = renderConditionValueControl(cond, syncJsonPreview);
 
       const remCondBtn = el("button", "x", "btn small danger");
       remCondBtn.type = "button";
@@ -670,7 +856,7 @@ function renderVisualRules(): void {
         syncJsonPreview();
       });
 
-      cRow.append(attrInput, opSel, valInput, remCondBtn);
+      cRow.append(attrInput, opSel, valControl, remCondBtn);
       card.append(cRow);
     }
 
@@ -694,14 +880,47 @@ function renderVisualRules(): void {
       varRow.append(el("span", "Serve Variant"), targetSel);
       card.append(varRow);
     } else {
-      const totalPct = Math.round(
-        rule.allocations.reduce((sum, a) => sum + a.percent, 0) * 10
-      ) / 10;
-      const rolloutInfo = el(
-        "div",
-        `Allocations (total: ${totalPct}% / 100% max)`
-      );
-      card.append(rolloutInfo);
+      const rolloutHeader = el("div", undefined, "rollout-header");
+      const rolloutInfo = el("span");
+      const evenBtn = el("button", "Distribute Evenly", "btn small");
+      evenBtn.type = "button";
+      evenBtn.addEventListener("click", () => {
+        const count = rule.allocations.length;
+        if (count === 0) return;
+        const base = Math.floor((100 / count) * 10) / 10;
+        let rem = Math.round((100 - base * count) * 10) / 10;
+        rule.allocations.forEach((a, i) => {
+          a.percent = i === 0 ? Math.round((base + rem) * 10) / 10 : base;
+        });
+        renderVisualRules();
+        syncJsonPreview();
+      });
+      rolloutHeader.append(rolloutInfo, evenBtn);
+      card.append(rolloutHeader);
+
+      const bar = el("div", undefined, "rollout-bar");
+      const updateRolloutSummary = () => {
+        const nextTotal = Math.round(
+          rule.allocations.reduce((sum, a) => sum + a.percent, 0) * 10
+        ) / 10;
+        const over = nextTotal > 100;
+        rolloutInfo.textContent = over
+          ? `Allocations total ${nextTotal}% (exceeds 100% max)`
+          : `Allocations (total: ${nextTotal}% / 100% max)`;
+        rolloutInfo.classList.toggle("rollout-error", over);
+        bar.replaceChildren(
+          ...rule.allocations
+            .filter((a) => a.percent > 0)
+            .map((a, idx) => {
+              const seg = el("div", undefined, "rollout-segment");
+              seg.style.width = `${Math.min(100, a.percent)}%`;
+              seg.style.background = ROLLOUT_COLORS[idx % ROLLOUT_COLORS.length];
+              seg.title = `${a.variant}: ${a.percent}%`;
+              return seg;
+            })
+        );
+      };
+      card.append(bar);
 
       for (const alloc of rule.allocations) {
         const rRow = el("div", undefined, "rollout-row");
@@ -709,23 +928,61 @@ function renderVisualRules(): void {
         slider.type = "range";
         slider.min = "0";
         slider.max = "100";
-        slider.step = "1";
+        slider.step = "0.5";
         slider.value = String(alloc.percent);
 
-        const pctLabel = el("span", `${alloc.percent}%`);
-        slider.addEventListener("input", () => {
-          alloc.percent = Number(slider.value);
-          pctLabel.textContent = `${alloc.percent}%`;
-          const nextTotal = Math.round(
-            rule.allocations.reduce((sum, a) => sum + a.percent, 0) * 10
-          ) / 10;
-          rolloutInfo.textContent = `Allocations (total: ${nextTotal}% / 100% max)`;
-          syncJsonPreview();
-        });
+        const numInput = document.createElement("input");
+        numInput.type = "number";
+        numInput.min = "0";
+        numInput.max = "100";
+        numInput.step = "0.5";
+        numInput.value = String(alloc.percent);
 
-        rRow.append(el("span", alloc.variant), slider, pctLabel);
+        const syncVal = (val: number) => {
+          const clamped = Number.isFinite(val) ? Math.max(0, Math.min(100, val)) : 0;
+          alloc.percent = clamped;
+          slider.value = String(clamped);
+          numInput.value = String(clamped);
+          updateRolloutSummary();
+          syncJsonPreview();
+        };
+        slider.addEventListener("input", () => syncVal(Number(slider.value)));
+        numInput.addEventListener("input", () => syncVal(Number(numInput.value)));
+
+        rRow.append(el("span", alloc.variant), slider, numInput);
         card.append(rRow);
       }
+      updateRolloutSummary();
+
+      const bucketDetails = el("details", undefined, "bucketing-details");
+      bucketDetails.append(el("summary", "Bucketing options (salt, bucketBy)"));
+      const bucketGrid = el("div", undefined, "row-2 bucketing-grid");
+      const saltLabel = el("label", undefined, "stack");
+      saltLabel.append(el("span", "Salt (optional)"));
+      const saltInput = document.createElement("input");
+      saltInput.type = "text";
+      saltInput.value = rule.salt;
+      saltInput.placeholder = "defaults to flagKey";
+      saltInput.addEventListener("input", () => {
+        rule.salt = saltInput.value;
+        syncJsonPreview();
+      });
+      saltLabel.append(saltInput);
+
+      const byLabel = el("label", undefined, "stack");
+      byLabel.append(el("span", "Bucket By (optional)"));
+      const byInput = document.createElement("input");
+      byInput.type = "text";
+      byInput.value = rule.bucketBy;
+      byInput.placeholder = "defaults to targetingKey";
+      byInput.addEventListener("input", () => {
+        rule.bucketBy = byInput.value;
+        syncJsonPreview();
+      });
+      byLabel.append(byInput);
+      bucketGrid.append(saltLabel, byLabel);
+      bucketDetails.append(bucketGrid);
+      card.append(bucketDetails);
     }
 
     return card;
@@ -847,11 +1104,23 @@ function openSegmentDialog(key?: string, existing?: UiSegment): void {
 
   keyInput.value = key ?? "";
   keyInput.readOnly = Boolean(key);
-  condInput.value = JSON.stringify(
-    existing?.conditions ?? [{ attribute: "plan", operator: "eq", value: "pro" }],
-    null,
-    2
-  );
+  const initialConds = existing?.conditions ?? [
+    { attribute: "plan", operator: "eq", value: "pro" },
+  ];
+  visualSegmentConditions = initialConds.map((c) => ({
+    attribute: c.attribute ?? "",
+    operator: c.operator ?? "eq",
+    rawValue:
+      c.value === undefined
+        ? ""
+        : Array.isArray(c.value)
+          ? c.value.join(", ")
+          : typeof c.value === "string"
+            ? c.value
+            : JSON.stringify(c.value),
+  }));
+  condInput.value = JSON.stringify(initialConds, null, 2);
+  renderSegmentConditionsBuilder();
 
   setDialogError("segment-dialog-error", "");
   dialog.showModal();
@@ -1562,7 +1831,7 @@ function wireEvents(): void {
 
   document.getElementById("flag-type-input")?.addEventListener("change", (e) => {
     visualFlag.type = (e.target as HTMLSelectElement).value as UiFlagDefinition["type"];
-    syncJsonPreview();
+    renderVisualBuilder();
   });
   document.getElementById("flag-state-input")?.addEventListener("change", (e) => {
     visualFlag.state = (e.target as HTMLSelectElement).value as UiFlagDefinition["state"];
@@ -1600,6 +1869,47 @@ function wireEvents(): void {
     });
     renderVisualRules();
     syncJsonPreview();
+  });
+
+  document.getElementById("add-segment-cond-btn")?.addEventListener("click", () => {
+    visualSegmentConditions.push({ attribute: "plan", operator: "eq", rawValue: "pro" });
+    renderSegmentConditionsBuilder();
+    syncSegmentJsonFromBuilder();
+  });
+
+  document.getElementById("segment-conditions-input")?.addEventListener("input", () => {
+    try {
+      const parsed = JSON.parse(
+        (document.getElementById("segment-conditions-input") as HTMLTextAreaElement).value
+      ) as UiSegment["conditions"];
+      if (Array.isArray(parsed)) {
+        visualSegmentConditions = parsed.map((c) => ({
+          attribute: c.attribute ?? "",
+          operator: c.operator ?? "eq",
+          rawValue:
+            c.value === undefined
+              ? ""
+              : Array.isArray(c.value)
+                ? c.value.join(", ")
+                : typeof c.value === "string"
+                  ? c.value
+                  : JSON.stringify(c.value),
+        }));
+        renderSegmentConditionsBuilder();
+      }
+    } catch {
+      // Wait for valid JSON before updating visual rows
+    }
+  });
+
+  document.getElementById("schedule-at-local")?.addEventListener("change", (e) => {
+    const val = (e.currentTarget as HTMLInputElement).value;
+    if (!val) return;
+    const d = new Date(val);
+    if (!Number.isNaN(d.getTime())) {
+      const isoInput = document.getElementById("schedule-at-input") as HTMLInputElement | null;
+      if (isoInput) isoInput.value = d.toISOString();
+    }
   });
 
   document.getElementById("add-prereq-btn")?.addEventListener("click", () => {

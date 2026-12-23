@@ -22,6 +22,32 @@ export const ALL_OPERATORS = [
   "matches",
 ] as const;
 
+export const OPERATOR_LABELS: Record<(typeof ALL_OPERATORS)[number], string> = {
+  eq: "equals (eq)",
+  neq: "not equals (neq)",
+  in: "in list (in)",
+  notIn: "not in list (notIn)",
+  contains: "contains",
+  notContains: "does not contain (notContains)",
+  startsWith: "starts with (startsWith)",
+  endsWith: "ends with (endsWith)",
+  gt: "> (gt)",
+  gte: ">= (gte)",
+  lt: "< (lt)",
+  lte: "<= (lte)",
+  semverEq: "version = (semverEq)",
+  semverGt: "version > (semverGt)",
+  semverGte: "version >= (semverGte)",
+  semverLt: "version < (semverLt)",
+  semverLte: "version <= (semverLte)",
+  exists: "exists",
+  matches: "regex matches (matches)",
+};
+
+export function parseConditionValueForJson(operator: string, raw: string): unknown {
+  return parseConditionValue(operator, raw);
+}
+
 export interface VisualVariantRow {
   key: string;
   rawValue: string;

@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createServerApp, SqliteStorage, type ServerApp } from "../../server/dist/index.js";
 import { AdminApiClient } from "../src/api.js";
 import { derivePkceChallenge, generatePkceVerifier } from "../src/auth.js";
-import { deserializeVisualFlag, serializeVisualFlag } from "../src/builder.js";
+import {
+  ALL_OPERATORS,
+  OPERATOR_LABELS,
+  deserializeVisualFlag,
+  serializeVisualFlag,
+} from "../src/builder.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const uiPublicDir = resolve(here, "../public");
@@ -142,5 +147,41 @@ describe("Admin Web Console (ui/)", () => {
     expect(verifier.length).toBeGreaterThanOrEqual(40);
     const challenge = await derivePkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
     expect(challenge).toBe("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+  });
+
+  it("provides human-readable labels for all operators and roundtrips rollout salt/bucketBy", () => {
+    for (const op of ALL_OPERATORS) {
+      expect(OPERATOR_LABELS[op]).toBeTruthy();
+    }
+
+    const visual = deserializeVisualFlag({
+      type: "boolean",
+      state: "ENABLED",
+      variants: { on: true, off: false },
+      defaultVariant: "off",
+      rules: [
+        {
+          rollout: {
+            salt: "custom-salt",
+            bucketBy: "orgId",
+            allocations: [{ variant: "on", weight: 12500 }],
+          },
+        },
+      ],
+    });
+    expect(visual.rules[0]?.salt).toBe("custom-salt");
+    expect(visual.rules[0]?.bucketBy).toBe("orgId");
+    expect(visual.rules[0]?.allocations[0]?.percent).toBe(12.5);
+
+    const serialized = serializeVisualFlag(visual);
+    expect(serialized.rules).toEqual([
+      {
+        rollout: {
+          salt: "custom-salt",
+          bucketBy: "orgId",
+          allocations: [{ variant: "on", weight: 12500 }],
+        },
+      },
+    ]);
   });
 });

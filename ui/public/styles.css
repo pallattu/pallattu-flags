@@ -523,9 +523,55 @@ dialog h1 {
 
 .rollout-row {
   display: grid;
-  grid-template-columns: minmax(90px, auto) 1fr 64px;
+  grid-template-columns: minmax(90px, auto) 1fr 78px;
   gap: 0.5rem;
   align-items: center;
+}
+
+.rollout-bar {
+  display: flex;
+  height: 12px;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.rollout-segment {
+  height: 100%;
+}
+
+.rollout-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.rollout-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.rule-order-btns {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.bucketing-details {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.bucketing-details summary {
+  cursor: pointer;
+}
+
+.bucketing-grid {
+  margin-top: 0.5rem;
 }
 
 .segment-chips {

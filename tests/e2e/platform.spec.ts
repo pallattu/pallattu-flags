@@ -115,10 +115,11 @@ test.describe("Pallattu Flags Platform E2E", () => {
     await page.click("#new-flag-btn");
     await expect(dialog).toBeVisible();
     await page.fill("#flag-key-input", "bad-flag");
-    await page.locator("#variants-builder input").nth(1).fill("not-a-bool");
+    await page.selectOption("#flag-type-input", "number");
+    await page.locator("#variants-builder input").nth(1).fill("not-a-number");
     await page.click('#flag-form button[type="submit"][value="save"]');
     await expect(dialog).toBeVisible();
-    await expect(page.locator("#flag-dialog-error")).toContainText("Boolean variant value");
+    await expect(page.locator("#flag-dialog-error")).toContainText("Number variant value");
     await page.click('[data-dialog-cancel="flag-dialog"]');
     await expect(dialog).toBeHidden();
 

@@ -246,6 +246,7 @@
           <h2 id="schedules-caption">Scheduled Changes</h2>
           <form id="create-schedule-form" class="inline-form">
             <input id="schedule-title-input" type="text" placeholder="Schedule title" required>
+            <input id="schedule-at-local" type="datetime-local" aria-label="Schedule date and time (local)">
             <input id="schedule-at-input" type="text" placeholder="ISO timestamp (e.g. 2026-12-31T00:00:00Z)" required>
             <button type="submit" class="btn small primary">Schedule (from JSON Sync)</button>
           </form>
@@ -454,10 +455,20 @@
         <span>Segment Key</span>
         <input id="segment-key-input" type="text" required placeholder="beta-users">
       </label>
-      <label class="stack">
-        <span>Conditions (JSON array)</span>
-        <textarea id="segment-conditions-input" rows="6">[{ "attribute": "plan", "operator": "eq", "value": "pro" }]</textarea>
-      </label>
+      <div class="builder-section">
+        <div class="builder-header">
+          <strong>Conditions</strong>
+          <button type="button" id="add-segment-cond-btn" class="btn small">Add Condition</button>
+        </div>
+        <div id="segment-conditions-builder" class="builder-list"></div>
+      </div>
+      <details class="json-preview">
+        <summary>Advanced Conditions JSON</summary>
+        <label class="stack">
+          <span>Conditions (JSON array)</span>
+          <textarea id="segment-conditions-input" rows="5">[{ "attribute": "plan", "operator": "eq", "value": "pro" }]</textarea>
+        </label>
+      </details>
       <p id="segment-dialog-error" class="dialog-error" role="alert" hidden></p>
       <div class="dialog-actions">
         <button type="button" class="btn" data-dialog-cancel="segment-dialog">Cancel</button>
