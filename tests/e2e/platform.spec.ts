@@ -135,6 +135,19 @@ test.describe("Pallattu Flags Platform E2E", () => {
     await expect(dialog).toBeHidden();
     await expect(page.locator("#flags-tbody")).toContainText("e2e-rollout");
 
+    // Verify search & filter toolbar on Flags tab
+    await page.fill("#flag-search-input", "does-not-exist");
+    await expect(page.locator("#flags-tbody")).toContainText("No flags match your filters");
+    await page.fill("#flag-search-input", "");
+    await expect(page.locator("#flags-tbody")).toContainText("e2e-rollout");
+
+    // Verify Auth dialog opens from compact header button
+    await page.click("#auth-dialog-btn");
+    await expect(page.locator("#auth-dialog")).toBeVisible();
+    await expect(page.locator("#admin-token-input")).toBeVisible();
+    await page.click('[data-dialog-cancel="auth-dialog"]');
+    await expect(page.locator("#auth-dialog")).toBeHidden();
+
     // Live Context Evaluator tab
     await page.click('.tab-btn[data-tab="evaluator"]');
     await page.click("#run-eval-btn");

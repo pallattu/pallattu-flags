@@ -136,24 +136,87 @@ function isProductionEnv(env: UiEnvironment | null): boolean {
   return env?.key === "production" || env?.key === "prod";
 }
 
+function copyText(text: string, triggerBtn: HTMLButtonElement): void {
+  const orig = triggerBtn.textContent ?? "Copy";
+  void navigator.clipboard?.writeText(text).then(
+    () => {
+      triggerBtn.textContent = "Copied";
+      setTimeout(() => {
+        triggerBtn.textContent = orig;
+      }, 1500);
+    },
+    () => {
+      setStatus("Could not access clipboard. Copy the value manually.", true);
+    }
+  );
+}
+
+function renderEmptyRow(
+  colSpan: number,
+  title: string,
+  hint: string,
+  action?: { label: string; onClick: () => void }
+): HTMLTableRowElement {
+  const tr = document.createElement("tr");
+  const td = document.createElement("td");
+  td.colSpan = colSpan;
+  td.className = "empty-state";
+  td.append(el("strong", title), el("p", hint));
+  if (action) {
+    const btn = el("button", action.label, "btn small primary");
+    btn.type = "button";
+    btn.addEventListener("click", action.onClick);
+    td.append(btn);
+  }
+  tr.append(td);
+  return tr;
+}
+
 function renderFlags(env: UiEnvironment): void {
   const tbody = document.getElementById("flags-tbody");
   if (!tbody) return;
   const showArchived =
     (document.getElementById("show-archived-toggle") as HTMLInputElement | null)?.checked ?? true;
+  const searchQuery =
+    (document.getElementById("flag-search-input") as HTMLInputElement | null)?.value
+      .trim()
+      .toLowerCase() ?? "";
+  const stateFilter =
+    (document.getElementById("flag-state-filter") as HTMLSelectElement | null)?.value ?? "all";
+  const allEntries = Object.entries(env.document.flags);
   const rows: HTMLTableRowElement[] = [];
 
-  for (const [key, flag] of Object.entries(env.document.flags)) {
+  for (const [key, flag] of allEntries) {
     const isArchived = flag.metadata?.archived === true;
+    const tel = telemetryMap.get(key);
     if (!showArchived && isArchived) {
       continue;
     }
-    const tr = document.createElement("tr");
-    const keyCell = el("th", key);
-    if (isArchived) {
-      keyCell.append(" ", el("span", "ARCHIVED", "badge"));
+    if (searchQuery && !key.toLowerCase().includes(searchQuery)) {
+      continue;
     }
-    const tel = telemetryMap.get(key);
+    if (stateFilter === "ENABLED" && flag.state !== "ENABLED") {
+      continue;
+    }
+    if (stateFilter === "DISABLED" && flag.state !== "DISABLED") {
+      continue;
+    }
+    if (stateFilter === "STALE" && !tel?.stale) {
+      continue;
+    }
+    const tr = document.createElement("tr");
+    const keyCell = document.createElement("th");
+    const keyWrap = el("span", undefined, "key-cell-inner");
+    keyWrap.append(el("span", key));
+    const copyKeyBtn = el("button", "Copy", "btn small copy-inline-btn");
+    copyKeyBtn.type = "button";
+    copyKeyBtn.setAttribute("aria-label", `Copy flag key ${key}`);
+    copyKeyBtn.addEventListener("click", () => copyText(key, copyKeyBtn));
+    keyWrap.append(copyKeyBtn);
+    if (isArchived) {
+      keyWrap.append(el("span", "ARCHIVED", "badge"));
+    }
+    keyCell.append(keyWrap);
     const usageTd = el("td");
     if (tel) {
       if (tel.stale) {
@@ -212,6 +275,39 @@ function renderFlags(env: UiEnvironment): void {
     rows.push(tr);
   }
 
+  if (rows.length === 0) {
+    if (allEntries.length === 0) {
+      rows.push(
+        renderEmptyRow(
+          7,
+          `No flags in ${env.name} yet`,
+          "Create your first feature flag to start rolling out changes safely.",
+          { label: "New Flag", onClick: () => openFlagDialog() }
+        )
+      );
+    } else {
+      rows.push(
+        renderEmptyRow(
+          7,
+          "No flags match your filters",
+          "Try adjusting your search query or state filter.",
+          {
+            label: "Clear filters",
+            onClick: () => {
+              const s = document.getElementById("flag-search-input") as HTMLInputElement | null;
+              const f = document.getElementById("flag-state-filter") as HTMLSelectElement | null;
+              const a = document.getElementById("show-archived-toggle") as HTMLInputElement | null;
+              if (s) s.value = "";
+              if (f) f.value = "all";
+              if (a) a.checked = true;
+              renderFlags(env);
+            },
+          }
+        )
+      );
+    }
+  }
+
   tbody.replaceChildren(...rows);
 }
 
@@ -250,6 +346,17 @@ function renderSegments(env: UiEnvironment): void {
     actionsTd.append(editBtn, delBtn);
     tr.append(actionsTd);
     rows.push(tr);
+  }
+
+  if (rows.length === 0) {
+    rows.push(
+      renderEmptyRow(
+        3,
+        "No reusable segments yet",
+        "Group user targeting conditions once and reuse them across multiple flags.",
+        { label: "New Segment", onClick: () => openSegmentDialog() }
+      )
+    );
   }
 
   tbody.replaceChildren(...rows);
@@ -810,6 +917,9 @@ async function loadKeysTab(): Promise<void> {
       tr.append(td);
       return tr;
     });
+    if (rows.length === 0) {
+      rows.push(renderEmptyRow(5, "No API keys yet", "Create a server or client key to connect SDKs to this environment."));
+    }
     keysBody.replaceChildren(...rows);
   }
 }
@@ -830,6 +940,9 @@ async function loadAuditTab(): Promise<void> {
       );
       return tr;
     });
+    if (rows.length === 0) {
+      rows.push(renderEmptyRow(5, "No audit events found", "Changes made in this environment appear here with hash-chain verification."));
+    }
     auditBody.replaceChildren(...rows);
   }
 }
@@ -952,6 +1065,9 @@ async function loadGovernance(): Promise<void> {
       tr.append(td);
       return tr;
     });
+    if (rows.length === 0) {
+      rows.push(renderEmptyRow(5, "No change requests", "Propose a flag update from the Flag Editor or JSON Sync to start a review."));
+    }
     crBody.replaceChildren(...rows);
   }
 
@@ -990,6 +1106,9 @@ async function loadGovernance(): Promise<void> {
       tr.append(td);
       return tr;
     });
+    if (rows.length === 0) {
+      rows.push(renderEmptyRow(4, "No revisions recorded yet", "Snapshots are saved automatically on every environment change."));
+    }
     revBody.replaceChildren(...rows);
   }
 
@@ -1006,6 +1125,9 @@ async function loadGovernance(): Promise<void> {
       );
       return tr;
     });
+    if (rows.length === 0) {
+      rows.push(renderEmptyRow(5, "No telemetry received yet", "Enable SDK telemetry batching or evaluate flags to track usage and stale flags."));
+    }
     telBody.replaceChildren(...rows);
   }
 
@@ -1039,6 +1161,9 @@ async function loadGovernance(): Promise<void> {
       tr.append(td);
       return tr;
     });
+    if (rows.length === 0) {
+      rows.push(renderEmptyRow(5, "No scheduled changes", "Schedule a future flag update from the Flag Editor or the form above."));
+    }
     schedBody.replaceChildren(...rows);
   }
 
@@ -1090,11 +1215,15 @@ async function loadGovernance(): Promise<void> {
       tr.append(td);
       return tr;
     });
+    if (rows.length === 0) {
+      rows.push(renderEmptyRow(4, "No webhooks configured", "Add a signed webhook endpoint to receive real-time flag change notifications."));
+    }
     whBody.replaceChildren(...rows);
   }
 }
 
 async function updateWhoamiBadge(): Promise<void> {
+  const actorInfo = document.getElementById("auth-actor-info");
   try {
     const who = await api.whoami({
       projectId: currentEnv?.projectId,
@@ -1102,9 +1231,15 @@ async function updateWhoamiBadge(): Promise<void> {
     });
     const roleBadge = document.getElementById("role-badge");
     if (roleBadge) roleBadge.textContent = `role: ${who.role}`;
+    if (actorInfo) {
+      actorInfo.textContent = `Role: ${who.role} | Actor: ${who.actor ?? "unknown"} | Mode: ${who.authMode ?? "unknown"}`;
+    }
   } catch {
     const roleBadge = document.getElementById("role-badge");
     if (roleBadge) roleBadge.textContent = "role: unauthorized";
+    if (actorInfo) {
+      actorInfo.textContent = "Unauthorized. Apply a valid Bearer token or sign in with SSO.";
+    }
   }
 }
 
@@ -1235,10 +1370,41 @@ function wireEvents(): void {
   const savedToken = sessionStorage.getItem("pallattu_admin_token") ?? "";
   tokenInput.value = savedToken;
   api.setToken(savedToken);
-  tokenInput.addEventListener("change", () => {
-    sessionStorage.setItem("pallattu_admin_token", tokenInput.value);
-    api.setToken(tokenInput.value);
+  const applyToken = (val: string) => {
+    sessionStorage.setItem("pallattu_admin_token", val);
+    api.setToken(val);
+    updateSsoButtons();
     void refreshAll();
+  };
+  tokenInput.addEventListener("change", () => applyToken(tokenInput.value));
+  document.getElementById("auth-dialog-btn")?.addEventListener("click", () => {
+    (document.getElementById("auth-dialog") as HTMLDialogElement | null)?.showModal();
+  });
+  document.getElementById("auth-save-token-btn")?.addEventListener("click", () => {
+    applyToken(tokenInput.value);
+    (document.getElementById("auth-dialog") as HTMLDialogElement | null)?.close();
+    setStatus("Updated authentication token.");
+  });
+  document.getElementById("auth-clear-token-btn")?.addEventListener("click", () => {
+    tokenInput.value = "";
+    applyToken("");
+    setStatus("Cleared authentication token.");
+  });
+
+  document.getElementById("new-key-copy-btn")?.addEventListener("click", (e) => {
+    const val = document.getElementById("new-key-secret-value")?.textContent ?? "";
+    if (val) copyText(val, e.currentTarget as HTMLButtonElement);
+  });
+  document.getElementById("webhook-secret-copy-btn")?.addEventListener("click", (e) => {
+    const val = document.getElementById("webhook-secret-value")?.textContent ?? "";
+    if (val) copyText(val, e.currentTarget as HTMLButtonElement);
+  });
+
+  document.getElementById("flag-search-input")?.addEventListener("input", () => {
+    if (currentEnv) renderFlags(currentEnv);
+  });
+  document.getElementById("flag-state-filter")?.addEventListener("change", () => {
+    if (currentEnv) renderFlags(currentEnv);
   });
 
   document.getElementById("refresh-btn")?.addEventListener("click", () => {
@@ -1643,6 +1809,9 @@ function wireEvents(): void {
             );
             return tr;
           });
+          if (rows.length === 0) {
+            rows.push(renderEmptyRow(4, "No flags to evaluate", "Create a flag in this environment first."));
+          }
           tbody.replaceChildren(...rows);
         }
         setStatus("Evaluated all flags.");
