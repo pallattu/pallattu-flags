@@ -77,8 +77,8 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
   - Added flag search and state/stale filter toolbar, purposeful empty states with CTAs across all console tables, moved Bearer token and SSO controls into `#auth-dialog` behind a compact header button, and added one-click Copy buttons for flag keys, API keys, and webhook signing secrets.
 - [x] **F31: Enhanced Visual Flag & Segment Builders (`ui/src/builder.ts`, `ui/src/app.ts`, `ui/public/`)**
   - Added `OPERATOR_LABELS`, rule Move Up/Down reordering, stacked rollout split bar with Distribute Evenly and synchronized numeric inputs plus optional `salt`/`bucketBy`, dropdowns for prerequisites/boolean variants/`exists`, visual Segment condition builder synced with JSON, and `#schedule-at-local` datetime picker.
-- [ ] **F32: Visual Polish, Semantic Badges, Switches, RBAC Affordances, Theme Toggle & Toasts (`ui/`)**
-  - Add the `PF` brand mark and persistent light/dark theme toggle, interactive hover/focus/disabled CSS states, semantic status pills, accessible flag toggle switches, relative `<time>` formatting, expandable audit details, RBAC-aware disabled controls, and fixed dismissible toast notifications.
+- [x] **F32: Visual Polish, Semantic Badges, Switches, RBAC Affordances, Theme Toggle & Toasts (`ui/`)**
+  - Added the `PF` brand mark and persistent light/dark theme toggle with FOUC prevention, interactive hover/active/disabled/focus-visible states and tabular numerals, semantic `.pill` badges, accessible flag toggle switches, relative `<time>` tooltips, expandable audit details, RBAC-disabled controls, and dismissible fixed toast notifications.
 - [ ] **F33: Admin Console Accessibility Parity (`ui/`)**
   - Align Admin Console tabs to the ARIA `tablist`/`tab`/`tabpanel` pattern with arrow-key navigation, add `aria-label` to all dynamic builder inputs, add `data-label` attributes for universal responsive table cards, and fix dialog heading hierarchy.
 - [ ] **F34: Docs & Interactive Playground Routing, Syntax Highlighting & Visual Clarity (`index.html`, `site/`)**

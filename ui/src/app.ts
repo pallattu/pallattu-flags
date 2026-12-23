@@ -34,6 +34,8 @@ let loadedEnvRevisionKey = "";
 const loadedTabs = new Set<string>();
 let telemetryMap = new Map<string, UiTelemetrySummary>();
 let pendingProposal: { flagKey: string; proposedDoc: UiFlagsDocument } | null = null;
+let currentRole = "admin";
+const activeToasts: HTMLElement[] = [];
 
 async function withBusy<T>(
   btn: HTMLButtonElement | null | undefined,
@@ -74,11 +76,163 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+function showToast(message: string, isError: boolean): void {
+  const region = document.getElementById("toast-region");
+  if (!region || !message) return;
+
+  // Suppress background toasts while a modal dialog is open
+  if (document.querySelector("dialog[open]")) {
+    return;
+  }
+
+  const toast = el("div", undefined, `toast ${isError ? "is-error" : "is-success"}`);
+  const msg = el("span", message);
+  const closeBtn = el("button", "×", "toast-close");
+  closeBtn.type = "button";
+  closeBtn.setAttribute("aria-label", "Dismiss notification");
+
+  const dismiss = () => {
+    const idx = activeToasts.indexOf(toast);
+    if (idx !== -1) activeToasts.splice(idx, 1);
+    toast.remove();
+  };
+
+  closeBtn.addEventListener("click", dismiss);
+  toast.append(msg, closeBtn);
+  region.append(toast);
+  activeToasts.push(toast);
+
+  if (activeToasts.length > 4) {
+    activeToasts.shift()?.remove();
+  }
+
+  if (!isError) {
+    let timer = window.setTimeout(() => {
+      if (toast.matches(":hover") || toast.contains(document.activeElement)) {
+        return;
+      }
+      dismiss();
+    }, 5000);
+    toast.addEventListener("focusout", () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(dismiss, 3000);
+    });
+  }
+}
+
 function setStatus(message: string, isError = false): void {
   const banner = document.getElementById("status-banner");
-  if (!banner) return;
-  banner.textContent = message;
-  banner.classList.toggle("error", isError);
+  if (banner) {
+    banner.textContent = message;
+    banner.classList.toggle("error", isError);
+  }
+  showToast(message, isError);
+}
+
+function makePill(text: string, tone: "success" | "warning" | "danger" | "info" | "muted"): HTMLElement {
+  return el("span", text, `pill is-${tone}`);
+}
+
+function formatRelativeTime(iso: string | null): HTMLElement {
+  if (!iso) {
+    return el("span", "Never", "usage-muted");
+  }
+  const timeEl = document.createElement("time");
+  timeEl.dateTime = iso;
+  timeEl.title = iso;
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) {
+    timeEl.textContent = iso;
+    return timeEl;
+  }
+  const diffSec = Math.round((Date.now() - parsed) / 1000);
+  if (diffSec < -60) {
+    const futureMins = Math.round(Math.abs(diffSec) / 60);
+    timeEl.textContent = futureMins < 60 ? `in ${futureMins}m` : futureMins < 1440 ? `in ${Math.round(futureMins / 60)}h` : iso.slice(0, 10);
+  } else if (diffSec < 60) {
+    timeEl.textContent = "just now";
+  } else if (diffSec < 3600) {
+    timeEl.textContent = `${Math.round(diffSec / 60)}m ago`;
+  } else if (diffSec < 86400) {
+    timeEl.textContent = `${Math.round(diffSec / 3600)}h ago`;
+  } else if (diffSec < 86400 * 30) {
+    timeEl.textContent = `${Math.round(diffSec / 86400)}d ago`;
+  } else {
+    timeEl.textContent = iso.slice(0, 10);
+  }
+  return timeEl;
+}
+
+function applyRbacUi(role: string): void {
+  const canWrite = role === "editor" || role === "admin";
+  const isAdmin = role === "admin";
+  const editorSelectors = [
+    "#new-flag-btn",
+    "#new-segment-btn",
+    "#apply-json-btn",
+    "#promote-form button[type=\"submit\"]",
+    "#create-cr-form button[type=\"submit\"]",
+    "#create-schedule-form button[type=\"submit\"]",
+  ];
+  const adminSelectors = [
+    "#new-project-btn",
+    "#new-env-btn",
+    "#env-require-approval-toggle",
+    "#create-key-form button[type=\"submit\"]",
+    "#create-webhook-form button[type=\"submit\"]",
+  ];
+
+  for (const sel of editorSelectors) {
+    const elNode = document.querySelector<HTMLButtonElement | HTMLInputElement>(sel);
+    if (!elNode) continue;
+    elNode.disabled = !canWrite;
+    elNode.title = canWrite ? "" : `Requires editor or admin role (current: ${role})`;
+  }
+  for (const sel of adminSelectors) {
+    const elNode = document.querySelector<HTMLButtonElement | HTMLInputElement>(sel);
+    if (!elNode) continue;
+    elNode.disabled = !isAdmin;
+    elNode.title = isAdmin ? "" : `Requires admin role (current: ${role})`;
+  }
+}
+
+function setupThemeToggle(): void {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  const toggleBtn = document.getElementById("theme-toggle");
+  if (!meta || !toggleBtn) return;
+
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  const updateLabel = () => {
+    const effectiveDark =
+      meta.content === "dark" || (meta.content !== "light" && mq.matches);
+    toggleBtn.textContent = effectiveDark ? "Light" : "Dark";
+    toggleBtn.setAttribute(
+      "aria-label",
+      effectiveDark ? "Switch to light theme" : "Switch to dark theme"
+    );
+  };
+  updateLabel();
+
+  toggleBtn.addEventListener("click", () => {
+    const renderedDark =
+      meta.content === "dark" || (meta.content !== "light" && mq.matches);
+    const target = renderedDark ? "light" : "dark";
+    try {
+      localStorage.setItem("color-scheme", target);
+    } catch {
+      // Ignore storage errors
+    }
+    meta.content = target;
+    updateLabel();
+  });
+
+  window.addEventListener("storage", (e) => {
+    if (e.key === "color-scheme") {
+      meta.content = e.newValue ?? "light dark";
+      updateLabel();
+    }
+  });
+  mq.addEventListener("change", updateLabel);
 }
 
 function installLightDismissFallback(): void {
@@ -226,7 +380,7 @@ function renderFlags(env: UiEnvironment): void {
     const usageTd = el("td");
     if (tel) {
       if (tel.stale) {
-        usageTd.append(el("span", "STALE", "badge env-protection-badge"));
+        usageTd.append(makePill("STALE", "warning"));
       } else {
         usageTd.textContent = `${tel.totalEvaluations} eval(s)`;
       }
@@ -234,32 +388,48 @@ function renderFlags(env: UiEnvironment): void {
       usageTd.append(el("span", "No data", "usage-muted"));
     }
 
+    const typeTd = el("td");
+    typeTd.append(makePill(flag.type, "muted"));
+
+    const stateTd = el("td");
+    const switchWrap = el("span", undefined, "state-switch-wrap");
+    const switchInput = document.createElement("input");
+    switchInput.type = "checkbox";
+    switchInput.className = "flag-switch";
+    switchInput.setAttribute("switch", "");
+    switchInput.setAttribute("role", "switch");
+    switchInput.checked = flag.state === "ENABLED";
+    switchInput.setAttribute("aria-checked", String(switchInput.checked));
+    switchInput.setAttribute("aria-label", `Toggle flag ${key}`);
+    const canWrite = currentRole === "editor" || currentRole === "admin";
+    switchInput.disabled = !canWrite;
+    switchInput.addEventListener("change", () => {
+      switchInput.checked = flag.state === "ENABLED";
+      void toggleFlagState(key, flag);
+    });
+    switchWrap.append(
+      switchInput,
+      makePill(flag.state, flag.state === "ENABLED" ? "success" : "muted")
+    );
+    stateTd.append(switchWrap);
+
     tr.append(
       keyCell,
-      el("td", flag.type),
-      el("td", flag.state),
+      typeTd,
+      stateTd,
       el("td", `${flag.defaultVariant} (${JSON.stringify(flag.variants[flag.defaultVariant])})`),
       el("td", String(flag.rules?.length ?? 0)),
       usageTd
     );
 
     const actionsTd = el("td", undefined, "actions-cell");
-    const toggleBtn = el(
-      "button",
-      flag.state === "ENABLED" ? "Disable" : "Enable",
-      "btn small"
-    );
-    toggleBtn.type = "button";
-    toggleBtn.addEventListener("click", () => {
-      void toggleFlagState(key, flag);
-    });
-
     const editBtn = el("button", "Edit", "btn small");
     editBtn.type = "button";
     editBtn.addEventListener("click", () => openFlagDialog(key, flag));
 
     const delBtn = el("button", "Delete", "btn small danger");
     delBtn.type = "button";
+    delBtn.disabled = !canWrite;
     delBtn.addEventListener("click", () => {
       askConfirm(
         {
@@ -276,7 +446,7 @@ function renderFlags(env: UiEnvironment): void {
       );
     });
 
-    actionsTd.append(toggleBtn, editBtn, delBtn);
+    actionsTd.append(editBtn, delBtn);
     tr.append(actionsTd);
     rows.push(tr);
   }
@@ -1156,11 +1326,15 @@ async function loadKeysTab(): Promise<void> {
   if (keysBody) {
     const rows = keys.map((k) => {
       const tr = document.createElement("tr");
+      const statusTd = el("td");
+      statusTd.append(makePill(k.revokedAt ? "Revoked" : "Active", k.revokedAt ? "danger" : "success"));
+      const typeTd = el("td");
+      typeTd.append(makePill(k.type, k.type === "server" ? "info" : "muted"));
       tr.append(
         el("th", k.name),
-        el("td", k.type),
+        typeTd,
         el("td", `${k.prefix}...`),
-        el("td", k.revokedAt ? "Revoked" : "Active")
+        statusTd
       );
       const td = el("td", undefined, "actions-cell");
       if (!k.revokedAt) {
@@ -1200,12 +1374,26 @@ async function loadAuditTab(): Promise<void> {
   if (auditBody) {
     const rows = audit.map((entry) => {
       const tr = document.createElement("tr");
+      const tsTd = el("td");
+      tsTd.append(formatRelativeTime(entry.createdAt));
+      const detailTd = el("td");
+      const detailKeys = Object.keys(entry.details ?? {});
+      if (detailKeys.length === 0) {
+        detailTd.append(el("span", "-", "usage-muted"));
+      } else {
+        const det = el("details", undefined, "audit-details");
+        det.append(
+          el("summary", `${detailKeys.length} field(s)`),
+          el("pre", JSON.stringify(entry.details, null, 2))
+        );
+        detailTd.append(det);
+      }
       tr.append(
-        el("td", entry.createdAt),
+        tsTd,
         el("td", entry.actor),
         el("td", entry.action),
         el("td", entry.target),
-        el("td", JSON.stringify(entry.details))
+        detailTd
       );
       return tr;
     });
@@ -1291,10 +1479,17 @@ async function loadGovernance(): Promise<void> {
     const rows = crs.map((cr) => {
       const tr = document.createElement("tr");
       const diffText = `+${cr.diff.addedFlags.length} ~${cr.diff.modifiedFlags.length} -${cr.diff.removedFlags.length} flags`;
+      const statusTd = el("td");
+      statusTd.append(
+        makePill(
+          cr.status,
+          cr.status === "approved" ? "success" : cr.status === "rejected" ? "danger" : "warning"
+        )
+      );
       tr.append(
         el("th", cr.title),
         el("td", diffText),
-        el("td", cr.status),
+        statusTd,
         el("td", cr.createdBy)
       );
       const td = el("td", undefined, "actions-cell");
@@ -1345,10 +1540,12 @@ async function loadGovernance(): Promise<void> {
     const rows = revisions.map((rev) => {
       const tr = document.createElement("tr");
       const isCurrent = currentEnv?.revision === rev.revision;
+      const tsTd = el("td");
+      tsTd.append(formatRelativeTime(rev.createdAt));
       tr.append(
         el("th", isCurrent ? `${rev.revision} (current)` : rev.revision),
         el("td", rev.actor),
-        el("td", rev.createdAt)
+        tsTd
       );
       const td = el("td", undefined, "actions-cell");
       if (!isCurrent) {
@@ -1385,12 +1582,16 @@ async function loadGovernance(): Promise<void> {
   if (telBody) {
     const rows = telemetry.map((item) => {
       const tr = document.createElement("tr");
+      const lastTd = el("td");
+      lastTd.append(formatRelativeTime(item.lastEvaluatedAt));
+      const statusTd = el("td");
+      statusTd.append(makePill(item.stale ? "STALE" : "ACTIVE", item.stale ? "warning" : "success"));
       tr.append(
         el("th", item.flagKey),
         el("td", String(item.totalEvaluations)),
         el("td", JSON.stringify(item.variants)),
-        el("td", item.lastEvaluatedAt ?? "Never"),
-        el("td", item.stale ? "STALE" : "ACTIVE")
+        lastTd,
+        statusTd
       );
       return tr;
     });
@@ -1404,10 +1605,25 @@ async function loadGovernance(): Promise<void> {
   if (schedBody) {
     const rows = schedules.map((s) => {
       const tr = document.createElement("tr");
+      const atTd = el("td");
+      atTd.append(formatRelativeTime(s.executeAt));
+      const statusTd = el("td");
+      statusTd.append(
+        makePill(
+          s.status,
+          s.status === "executed"
+            ? "success"
+            : s.status === "failed"
+              ? "danger"
+              : s.status === "pending"
+                ? "info"
+                : "muted"
+        )
+      );
       tr.append(
         el("th", s.title),
-        el("td", s.executeAt),
-        el("td", s.status),
+        atTd,
+        statusTd,
         el("td", s.createdBy)
       );
       const td = el("td", undefined, "actions-cell");
@@ -1498,12 +1714,16 @@ async function updateWhoamiBadge(): Promise<void> {
       projectId: currentEnv?.projectId,
       environmentId: currentEnv?.id,
     });
+    currentRole = who.role;
+    applyRbacUi(currentRole);
     const roleBadge = document.getElementById("role-badge");
     if (roleBadge) roleBadge.textContent = `role: ${who.role}`;
     if (actorInfo) {
       actorInfo.textContent = `Role: ${who.role} | Actor: ${who.actor ?? "unknown"} | Mode: ${who.authMode ?? "unknown"}`;
     }
   } catch {
+    currentRole = "unauthorized";
+    applyRbacUi(currentRole);
     const roleBadge = document.getElementById("role-badge");
     if (roleBadge) roleBadge.textContent = "role: unauthorized";
     if (actorInfo) {
@@ -1634,6 +1854,7 @@ async function refreshAll(preferredProjectId?: string, preferredEnvId?: string):
 
 function wireEvents(): void {
   installLightDismissFallback();
+  setupThemeToggle();
 
   const tokenInput = document.getElementById("admin-token-input") as HTMLInputElement;
   const savedToken = sessionStorage.getItem("pallattu_admin_token") ?? "";

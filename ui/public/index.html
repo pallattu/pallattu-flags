@@ -4,12 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content =
+        localStorage.getItem("color-scheme") ?? "light dark";
+    } catch {}
+  </script>
   <title>Pallattu Flags Console</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
+      <span class="brand-mark" aria-hidden="true">PF</span>
       <h1>Pallattu Flags</h1>
       <span class="badge" id="revision-badge">rev: -</span>
       <span class="badge env-protection-badge" id="env-protection-badge" hidden>Protected (4-eyes)</span>
@@ -33,6 +40,7 @@
         <span class="badge" id="role-badge">role: -</span>
         <span>Auth</span>
       </button>
+      <button type="button" id="theme-toggle" class="btn small" aria-label="Toggle color theme">Theme</button>
       <button type="button" id="refresh-btn" class="btn">Refresh</button>
     </div>
   </header>
@@ -551,6 +559,8 @@
       </div>
     </div>
   </dialog>
+
+  <div id="toast-region" class="toast-region" role="region" aria-label="Notifications"></div>
 
   <script type="module" src="/js/app.js"></script>
 </body>

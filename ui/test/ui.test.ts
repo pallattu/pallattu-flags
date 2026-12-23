@@ -42,6 +42,8 @@ describe("Admin Web Console (ui/)", () => {
     expect(html).toContain('id="flag-dialog-error"');
     expect(html).toContain('id="env-protection-badge"');
     expect(html).toContain('id="confirm-dialog-btn"');
+    expect(html).toContain('id="theme-toggle"');
+    expect(html).toContain('id="toast-region"');
     expect(html).toContain("<dialog ");
     expect(html).not.toContain('role="dialog"');
     expect(html).not.toContain("aria-modal");
