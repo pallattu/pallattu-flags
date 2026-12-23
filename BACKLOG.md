@@ -67,3 +67,19 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
   - Added visual prerequisite rows, flag archival toggles/filtering in the Admin Console, and `setOverride`/`clearOverride`/`applyUrlOverrides` in `@pallattu/flags-web`.
 - [x] **F26: Refresh Live Docs & Playground and Publish `v0.2.0` (`index.html`, `site/`, `CHANGELOG.md`)**
   - Updated live playground with cascading `express-checkout` prerequisites and new governance/telemetry docs, bumped all JS/Java packages to `0.2.0`, and tagged release `v0.2.0`.
+- [ ] **F27: Fix Landing Page Quickstart SDK Snippets (`site/main.ts`)**
+  - Update Node/TypeScript and Java/Spring quickstart snippets on Start Here to match the actual exported SDK classes and option names (`PallattuServerProvider` with `serverUrl`, and `PallattuOpenFeatureProvider` wrapping `PallattuFlagsClient`).
+- [ ] **F28: Admin Console Dialog Safety, Parameterized Confirmations & Production Guards (`ui/`)**
+  - Prevent silent data loss by validating and saving inside form `submit` handlers before closing modals, parameterize `#confirm-dialog` titles/labels per action (Delete, Revoke, Rollback, Production Toggle), and highlight/guard production and protected environments.
+- [ ] **F29: Visual Change Request & Schedule Proposals, Inline Stale Badges & Lazy Tab Loading (`ui/`)**
+  - Add direct Change Request and Schedule proposal flow from the visual Flag Editor, surface telemetry/stale status inline in the Flags table, organize Governance into clear subpanel cards with jump links, lazy-load secondary tabs, and guard async buttons against double submits.
+- [ ] **F30: Flag Search/Filters, Empty States, Auth Dialog Header Cleanup & Secret Copy Actions (`ui/`)**
+  - Add search and state/stale filtering for Flags, purposeful empty states across all tables, a compact header Auth dialog for SSO/Bearer token entry, and one-click Copy buttons for flag keys and one-time secrets.
+- [ ] **F31: Enhanced Visual Flag & Segment Builders (`ui/src/builder.ts`, `ui/src/app.ts`, `ui/public/`)**
+  - Add plain-language operator labels, rule Move Up/Down reordering, stacked rollout split bar with synchronized numeric inputs and `salt`/`bucketBy` controls, constrained dropdowns for prerequisites/boolean variants/`exists`, visual Segment condition builder, and datetime picker for scheduled changes.
+- [ ] **F32: Visual Polish, Semantic Badges, Switches, RBAC Affordances, Theme Toggle & Toasts (`ui/`)**
+  - Add the `PF` brand mark and persistent light/dark theme toggle, interactive hover/focus/disabled CSS states, semantic status pills, accessible flag toggle switches, relative `<time>` formatting, expandable audit details, RBAC-aware disabled controls, and fixed dismissible toast notifications.
+- [ ] **F33: Admin Console Accessibility Parity (`ui/`)**
+  - Align Admin Console tabs to the ARIA `tablist`/`tab`/`tabpanel` pattern with arrow-key navigation, add `aria-label` to all dynamic builder inputs, add `data-label` attributes for universal responsive table cards, and fix dialog heading hierarchy.
+- [ ] **F34: Docs & Interactive Playground Routing, Syntax Highlighting & Visual Clarity (`index.html`, `site/`)**
+  - Add hash-based deep linking for tabs and SDK guides, lightweight zero-dependency syntax highlighting, missing Copy buttons, active preset/prerequisite indicators, row change highlights, and distinct rollout simulator bar colors.
