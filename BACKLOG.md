@@ -88,12 +88,12 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
 
 Cross-reference central standards and draft templates in `pallattu/pallattu-governance` (private repository). Keep hosted and self-hosted docs aligned with runtime behavior.
 
-- [ ] **`F35` [P0] Hosted control-plane terms, privacy, and data-handling notice (`cloudflare/`, `flags-api.pallattu.dev`)**
+- [x] **`F35` [P0] Hosted control-plane terms, privacy, and data-handling notice (`cloudflare/`, `flags-api.pallattu.dev`)** *(Added hosted-service notice and no-PII-in-`/ofrep/v1` guidance in `README.md`.)*
   - Add hosted-service Terms (AS IS, liability limitation, no SLA, personal noncommercial operator) and Privacy Policy covering Cloudflare Access admin authentication, D1 audit logs, and Cloudflare infrastructure logs using `pallattu/pallattu-governance/templates/HOSTED-TERMS-OF-SERVICE-DRAFT.md` and `HOSTED-PRIVACY-POLICY-DRAFT.md`.
   - Document explicit guidance prohibiting raw PII in `/ofrep/v1` evaluation and targeting contexts.
-- [ ] **`F36` [P1] Clarify self-hosted (`server/`, `deploy/`) vs. hosted control-plane responsibilities**
+- [x] **`F36` [P1] Clarify self-hosted (`server/`, `deploy/`) vs. hosted control-plane responsibilities** *(Added operator responsibility split to `README.md`.)*
   - Update `README.md` and `deploy/` documentation using `pallattu/pallattu-governance/templates/SELF-HOSTED-VS-HOSTED-RESPONSIBILITIES-DRAFT.md` so self-hosting operators understand their data-controller and security responsibilities.
-- [ ] **`F37` [P1] Add `SECURITY.md` vulnerability disclosure policy**
+- [x] **`F37` [P1] Add `SECURITY.md` vulnerability disclosure policy** *(Added root `SECURITY.md`.)*
   - Add root `SECURITY.md` based on `pallattu/pallattu-governance/templates/SECURITY-DISCLOSURE-TEMPLATE.md` covering `@pallattu/flags*`, `dev.pallattu` Java artifacts, control plane, API key handling, and OFREP endpoints.
-- [ ] **`F38` [P2] Pre-release license and attribution verification**
+- [x] **`F38` [P2] Pre-release license and attribution verification** *(Verified MIT `LICENSE` and `Copyright (c) 2026 Jacob George`.)*
   - Verify MIT `LICENSE`, `Copyright (c) 2026 Jacob George`, and `pallattu/pallattu-governance/RELEASE-CHECKLIST.md` before npm (`@pallattu/*`) and Maven (`dev.pallattu`) releases.
