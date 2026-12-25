@@ -83,3 +83,17 @@ Self-hosted, cloud-agnostic OpenFeature platform with zero-runtime-dependency co
   - Updated console tabs to `role="tablist"`/`tab`/`tabpanel` with arrow/Home/End keyboard navigation and bottom-border active indicator, added `aria-label` to all dynamic builder inputs/selects, added `data-label` to table cells for universal mobile card labels, and changed dialog headings to `<h2>`.
 - [x] **F34: Docs & Interactive Playground Routing, Syntax Highlighting & Visual Clarity (`index.html`, `site/`)**
   - Added hash-based deep linking (`#overview`, `#playground`, `#bucketing`, `#codegen`, `#docs/<guideId>`), zero-dependency XSS-safe syntax highlighting (`site/highlight.ts`), Copy buttons for quickstart and wire payload code blocks, active context preset styling, prerequisite dependency pills, row change highlights, and distinct rollout simulator bar/result colors.
+
+## Legal, Privacy, Security, and Release Governance
+
+Cross-reference central standards and draft templates in `pallattu/pallattu-governance` (private repository). Keep hosted and self-hosted docs aligned with runtime behavior.
+
+- [ ] **`F35` [P0] Hosted control-plane terms, privacy, and data-handling notice (`cloudflare/`, `flags-api.pallattu.dev`)**
+  - Add hosted-service Terms (AS IS, liability limitation, no SLA, personal noncommercial operator) and Privacy Policy covering Cloudflare Access admin authentication, D1 audit logs, and Cloudflare infrastructure logs using `pallattu/pallattu-governance/templates/HOSTED-TERMS-OF-SERVICE-DRAFT.md` and `HOSTED-PRIVACY-POLICY-DRAFT.md`.
+  - Document explicit guidance prohibiting raw PII in `/ofrep/v1` evaluation and targeting contexts.
+- [ ] **`F36` [P1] Clarify self-hosted (`server/`, `deploy/`) vs. hosted control-plane responsibilities**
+  - Update `README.md` and `deploy/` documentation using `pallattu/pallattu-governance/templates/SELF-HOSTED-VS-HOSTED-RESPONSIBILITIES-DRAFT.md` so self-hosting operators understand their data-controller and security responsibilities.
+- [ ] **`F37` [P1] Add `SECURITY.md` vulnerability disclosure policy**
+  - Add root `SECURITY.md` based on `pallattu/pallattu-governance/templates/SECURITY-DISCLOSURE-TEMPLATE.md` covering `@pallattu/flags*`, `dev.pallattu` Java artifacts, control plane, API key handling, and OFREP endpoints.
+- [ ] **`F38` [P2] Pre-release license and attribution verification**
+  - Verify MIT `LICENSE`, `Copyright (c) 2026 Jacob George`, and `pallattu/pallattu-governance/RELEASE-CHECKLIST.md` before npm (`@pallattu/*`) and Maven (`dev.pallattu`) releases.
