@@ -115,3 +115,10 @@ cd java && ./mvnw -B verify
 ## License
 
 MIT License. See [LICENSE](LICENSE) for details.
+
+## Hosted service, privacy, and self-hosted responsibilities
+
+Pallattu Flags is a personal, noncommercial open-source project operated by Jacob George (not a registered legal entity), licensed under MIT and provided **"AS IS"** without warranty or SLA.
+
+- **Hosted control plane (`flags-api.pallattu.dev`):** Protected by Cloudflare Access for administrative actions; Cloudflare processes standard network metadata and D1 stores flag definitions and audit metadata. Do not include raw personally identifiable information (PII), credentials, or regulated data in `/ofrep/v1` evaluation or targeting contexts.
+- **Self-hosted deployments (`server/`, `deploy/`):** Deploying operators act as the service operator and data controller responsible for TLS, authentication, API key rotation, backups, uptime, and privacy compliance.
