@@ -122,3 +122,7 @@ Pallattu Flags is a personal, noncommercial open-source project operated by Jaco
 
 - **Hosted control plane (`flags-api.pallattu.dev`):** Protected by Cloudflare Access for administrative actions; Cloudflare processes standard network metadata and D1 stores flag definitions and audit metadata. Do not include raw personally identifiable information (PII), credentials, or regulated data in `/ofrep/v1` evaluation or targeting contexts.
 - **Self-hosted deployments (`server/`, `deploy/`):** Deploying operators act as the service operator and data controller responsible for TLS, authentication, API key rotation, backups, uptime, and privacy compliance.
+
+## Accessibility
+
+See the [accessibility statement](ACCESSIBILITY.md) for our accessibility target and how to report barriers.
